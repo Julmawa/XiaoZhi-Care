@@ -7,8 +7,8 @@
 // Tira de 7 LEDs WS2812 en el GPIO48 (BUILTIN_LED_GPIO en config.h).
 //
 // Colores (pedido de Julio):
-//   Azul    = escuchando
-//   Verde   = hablando
+//   Verde   = escuchando
+//   Azul    = hablando
 //   Naranja = conectando (WiFi o servidor de XiaoZhi)
 //   Rojo    = error
 //   Apagado = en reposo
@@ -181,20 +181,20 @@ void SingleLed::OnStateChanged() {
             break;
         case kDeviceStateListening:
         case kDeviceStateAudioTesting:
-            // Escuchando: azul (más fuerte cuando detecta voz)
+            // Escuchando: verde (más fuerte cuando detecta voz)
             error_active_ = false;
             if (app.IsVoiceDetected()) {
-                SetColor(0, 0, BRILLO_ALTO);
+                SetColor(0, BRILLO_ALTO, 0);
             } else {
-                SetColor(0, 0, BRILLO_BAJO + 3);
+                SetColor(0, BRILLO_BAJO + 3, 0);
             }
             TurnOn();
             break;
         case kDeviceStateSpeaking:
         case kDeviceStateNotifying:
-            // Hablando: verde
+            // Hablando: azul
             error_active_ = false;
-            SetColor(0, BRILLO_ALTO, 0);
+            SetColor(0, 0, BRILLO_ALTO);
             TurnOn();
             break;
         case kDeviceStateUpgrading:

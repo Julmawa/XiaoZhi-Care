@@ -1128,7 +1128,8 @@ void Madre::ConsultarPastillero() {
         if (network != nullptr) {
             auto http = network->CreateHttp(4);
             if (http) {
-                http->SetTimeout(3000);
+                // El ESP32-C3 del pastillero a veces tarda varios segundos en mandar la respuesta
+                http->SetTimeout(6000);
                 if (auto abierto = http->Open("GET", "http://" + ip + ":8080" + ruta); abierto) {
                     auto estado = http->GetStatusCode();
                     if (estado && *estado == 200) cuerpo = http->ReadAll();
