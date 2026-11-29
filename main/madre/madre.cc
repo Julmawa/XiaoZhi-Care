@@ -1735,6 +1735,70 @@ void Madre::VaciarCompras() {
     Guardar("compras", "[]");
 }
 
+// ----------------------------------------------------------------------------
+// Presión arterial por voz. Mismo formato y mismos límites que la página web:
+// {fecha, hora, max, min, pulso, nota}, la más nueva primero, hasta 100.
+// ----------------------------------------------------------------------------
+std::string Madre::AnotarPresion(int maxima, int minima, int pulso) {
+    // "12" y "8" se entienden como 120 y 80, como se suele decir
+    if (maxima > 0 && maxima < 30) maxima *= 10;
+    if (minima > 0 && minima < 20) minima *= 10;
+    if (maxima < 60 || maxima > 260 || minima < 30 || minima > 160 || minima >= maxima ||
+        (pulso != 0 && (pulso < 30 || pulso > 220))) {
+        return "NO se anotó: esos valores no parecen correctos. Pedile con amabilidad que te repita la "
+               "máxima, la mínima y, si lo tiene, el pulso.";
+    }
+    if (!RelojEnHora()) {
+        return "NO se anotó: todavía no tengo la fecha y la hora. Decile que pruebe de nuevo en un ratito.";
+    }
+    time_t ahora = time(nullptr);
+    struct tm t;
+    localtime_r(&ahora, &t);
+    char fecha[16], hora[8];
+    strftime(fecha, sizeof(fecha), "%Y-%m-%d", &t);
+    strftime(hora, sizeof(hora), "%H:%M", &t);
+
+    bool guardado = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        cJSON* lista = cJSON_Parse(presion_.c_str());
+        if (!cJSON_IsArray(lista)) {
+            cJSON_Delete(lista);
+            lista = cJSON_CreateArray();
+        }
+        cJSON* p = cJSON_CreateObject();
+        cJSON_AddStringToObject(p, "fecha", fecha);
+        cJSON_AddStringToObject(p, "hora", hora);
+        cJSON_AddNumberToObject(p, "max", maxima);
+        cJSON_AddNumberToObject(p, "min", minima);
+        cJSON_AddNumberToObject(p, "pulso", pulso);
+        cJSON_AddStringToObject(p, "nota", "por voz");
+        cJSON_InsertItemInArray(lista, 0, p);
+        while (cJSON_GetArraySize(lista) > 100) {
+            cJSON_DeleteItemFromArray(lista, cJSON_GetArraySize(lista) - 1);
+        }
+        char* txt = cJSON_PrintUnformatted(lista);
+        if (txt) {
+            std::string nuevo = txt;
+            cJSON_free(txt);
+            if (nuevo.size() <= kMaxSeccion && Guardar("presion", nuevo)) {
+                presion_ = nuevo;
+                guardado = true;
+            }
+        }
+        cJSON_Delete(lista);
+    }
+    if (!guardado) {
+        return "NO se pudo guardar la medición. Decile que la anote en un papel y que le avise a Julio.";
+    }
+    std::string valores = std::to_string(maxima) + "/" + std::to_string(minima) +
+                          (pulso ? ", pulso " + std::to_string(pulso) : "");
+    Anotar(std::string("❤️ ") + hora + " presión " + valores);
+    return "Anotado: presión " + valores + ". Confirmale en una frase corta que quedó anotada. No opines "
+           "sobre si los valores están bien o mal ni le des consejos médicos. Si dice que se siente mal, "
+           "usá self.madre.emergency.";
+}
+
 void Madre::RegistrarComprasTelegram() {
     auto& tg = TelegramBot::GetInstance();
     auto botones = [this](std::string& b) {
@@ -3090,6 +3154,21 @@ void Madre::RegistrarHerramientas() {
         "included in the result.",
         PropertyList(),
         [this](const PropertyList&) -> ReturnValue { return TextoNoticias(); });
+
+    mcp.AddTool("self.madre.blood_pressure_add",
+        "Save a blood pressure reading in her log. When she only says she is going to take her blood "
+        "pressure ('me voy a medir la presión', 'voy a tomarme la presión'), do NOT call this yet: just "
+        "answer warmly, in Spanish, something like 'Qué bueno, después pasame los valores que los dejo "
+        "anotados'. When she tells you the values ('12, 8', '130 sobre 80, pulso 72'), first repeat them "
+        "and ask if they are right; call this only after she says yes. Never invent or guess a value: if "
+        "one is missing or unclear, ask. 'max' = systolic (alta), 'min' = diastolic (baja), as she said "
+        "them (12 and 8 are accepted). 'pulse' = heart rate, 0 if she did not give it.",
+        PropertyList({Property("max", kPropertyTypeInteger), Property("min", kPropertyTypeInteger),
+                      Property("pulse", kPropertyTypeInteger, 0)}),
+        [this](const PropertyList& props) -> ReturnValue {
+            return AnotarPresion(props["max"].value<int>(), props["min"].value<int>(),
+                                 props["pulse"].value<int>());
+        });
 
     mcp.AddTool("self.madre.shopping_add",
         "Add things to the user's shopping list. Use it when she says she needs something, ran out of "

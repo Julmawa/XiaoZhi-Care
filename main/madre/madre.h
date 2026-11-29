@@ -259,6 +259,9 @@ private:
     void VaciarCompras();
     void RegistrarComprasTelegram();
 
+    // ---- Presión arterial (la dicta con la voz; queda en la pestaña Usuaria de la página)
+    std::string AnotarPresion(int maxima, int minima, int pulso);
+
     // Almacenamiento
     void IniciarAlmacenamiento();
     std::string Leer(const char* clave, const char* por_defecto);
