@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>XiaoZhi de mamá</title>
+<script>
+  // Modo oscuro: lo que se haya elegido en este teléfono; si no, como esté el teléfono
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem("tema"); } catch (e) {}
+    var oscuro = t ? t === "oscuro" : !!(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("oscuro", oscuro);
+  })();
+</script>
 <style>
   :root {
     --fondo: #f6f3ee;
@@ -19,6 +28,60 @@
     --tarde: #d9692c;
     --noche: #4b5aa8;
     --radio: 14px;
+    --cabecera: var(--acento);
+    --campo: #fff;
+    --aviso-f: #fff6d9;
+    --aviso-b: #f0dc9a;
+    --aviso-t: #6d5a1c;
+    --apagado: #f0ebe4;
+    --apagado-t: #bfb5aa;
+    --estado-f: #eef0f3;
+    --estado-t: #4a5160;
+    --mal-f: #fdecea;
+    --mal-t: #b3261e;
+    --mal-b: #f0c7c4;
+    --espera-f: #fff4e0;
+    --espera-t: #9a5b00;
+    --c-manana: #fcecd2;
+    --c-tarde: #fadccb;
+    --c-noche: #dde1f3;
+    --barra: rgba(246,243,238,.95);
+    --toast-f: var(--texto);
+    --toast-t: #fff;
+    color-scheme: light;
+  }
+  :root.oscuro {
+    --fondo: #171412;
+    --tarjeta: #221f1c;
+    --texto: #efe9e2;
+    --suave: #b0a59a;
+    --borde: #3b3530;
+    --acento: #e27a52;
+    --acento-claro: #3d271e;
+    --verde: #4f9a62;
+    --verde-claro: #1f3526;
+    --noche: #7d8cdb;
+    --cabecera: #3a2319;
+    --campo: #2a2622;
+    --aviso-f: #3a3218;
+    --aviso-b: #5c4f22;
+    --aviso-t: #ead694;
+    --apagado: #2f2a25;
+    --apagado-t: #6b625a;
+    --estado-f: #2e323a;
+    --estado-t: #c3cad8;
+    --mal-f: #40211f;
+    --mal-t: #ff9d94;
+    --mal-b: #6a332f;
+    --espera-f: #3d2f14;
+    --espera-t: #ffc670;
+    --c-manana: #4a3816;
+    --c-tarde: #4a2a18;
+    --c-noche: #262d52;
+    --barra: rgba(23,20,18,.95);
+    --toast-f: #efe9e2;
+    --toast-t: #1d1a17;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
@@ -30,9 +93,14 @@
     color: var(--texto);
   }
   header {
-    background: var(--acento);
+    background: var(--cabecera);
     color: #fff;
     padding: 14px 16px 10px;
+    position: relative;
+  }
+  .boton-tema {
+    position: absolute; right: 12px; top: 14px; width: 44px; height: 44px; border-radius: 50%;
+    border: 0; background: rgba(255,255,255,.18); font-size: 22px; cursor: pointer;
   }
   header h1 { margin: 0; font-size: 22px; font-weight: 700; }
   header p { margin: 2px 0 0; font-size: 14px; opacity: .9; }
@@ -49,9 +117,10 @@
   }
   nav button .ico { font-size: 24px; line-height: 1; }
   nav button.activa { color: var(--acento); border-bottom-color: var(--acento); font-weight: 600; }
+  @media (max-width: 480px) { nav button { font-size: 12px; padding-left: 0; padding-right: 0; } }
   main { max-width: 720px; margin: 0 auto; padding: 14px 12px 110px; }
   .aviso {
-    background: #fff6d9; border: 1px solid #f0dc9a; color: #6d5a1c;
+    background: var(--aviso-f); border: 1px solid var(--aviso-b); color: var(--aviso-t);
     border-radius: var(--radio); padding: 10px 12px; font-size: 15px; margin-bottom: 12px;
   }
   .seccion { display: none; }
@@ -75,31 +144,31 @@
   .dato b { font-weight: 600; }
   .acciones { display: flex; gap: 6px; flex-shrink: 0; }
   .btn-ico {
-    border: 1px solid var(--borde); background: #fff; border-radius: 10px;
+    border: 1px solid var(--borde); background: var(--campo); color: var(--texto); border-radius: 10px;
     width: 42px; height: 42px; font-size: 19px; cursor: pointer;
   }
   .hora-grande { font-size: 28px; font-weight: 700; letter-spacing: .5px; }
   .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
   .chip {
     font-size: 13px; padding: 2px 8px; border-radius: 20px;
-    background: #f0ebe4; color: var(--suave);
+    background: var(--apagado); color: var(--suave);
   }
   .chip.on { background: var(--verde-claro); color: var(--verde); font-weight: 600; }
   .apagado { opacity: .5; }
   .grupo-rec { margin: 22px 0 8px; }
   .estado { display: inline-block; margin-top: 6px; padding: 4px 10px; border-radius: 999px; font-size: 15px;
-            font-weight: 600; background: #eef0f3; color: #4a5160; }
+            font-weight: 600; background: var(--estado-f); color: var(--estado-t); }
   .estado.ok { background: var(--verde-claro); color: var(--verde); }
-  .estado.mal { background: #fdecea; color: #b3261e; }
-  .estado.espera { background: #fff4e0; color: #9a5b00; }
+  .estado.mal { background: var(--mal-f); color: var(--mal-t); }
+  .estado.espera { background: var(--espera-f); color: var(--espera-t); }
   .tarjeta.pasado { opacity: .8; }
   .vacio { text-align: center; color: var(--suave); padding: 30px 10px; }
   .boton {
     border: 0; border-radius: 12px; padding: 14px 18px; font: inherit; font-weight: 600;
     cursor: pointer; background: var(--acento); color: #fff;
   }
-  .boton.sec { background: #fff; color: var(--texto); border: 1px solid var(--borde); }
-  .boton.peligro { background: #fff; color: #b3261e; border: 1px solid #f0c7c4; }
+  .boton.sec { background: var(--campo); color: var(--texto); border: 1px solid var(--borde); }
+  .boton.peligro { background: var(--campo); color: var(--mal-t); border: 1px solid var(--mal-b); }
   .agregar { width: 100%; margin-top: 4px; font-size: 18px; }
 
   /* Pastillero */
@@ -107,20 +176,28 @@
   .grilla th { font-size: 13px; color: var(--suave); font-weight: 600; padding: 2px 0; }
   .grilla th.franja { text-align: left; width: 62px; }
   .casillero {
-    height: 46px; border-radius: 10px; background: #f0ebe4;
+    height: 46px; border-radius: 10px; background: var(--apagado);
     font-size: 12px; text-align: center; vertical-align: middle; cursor: pointer;
     border: 2px solid transparent; padding: 2px;
   }
   .casillero .n { font-size: 18px; font-weight: 700; display: block; }
-  .casillero.vacio-c { color: #bfb5aa; }
-  .casillero.manana { background: #fcecd2; }
-  .casillero.tarde { background: #fadccb; }
-  .casillero.noche { background: #dde1f3; }
+  .casillero.vacio-c { color: var(--apagado-t); }
+  .casillero.manana { background: var(--c-manana); }
+  .casillero.tarde { background: var(--c-tarde); }
+  .casillero.noche { background: var(--c-noche); }
   .casillero.sel { border-color: var(--texto); }
   .franja-tit { display: flex; align-items: center; gap: 10px; }
   .punto { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
   .med { border-top: 1px dashed var(--borde); padding-top: 8px; margin-top: 8px; }
   .detalle-casillero { margin-top: 8px; }
+  /* Igual que el pastillero real: el casillero con el LED encendido */
+  .casillero.led {
+    background: var(--led, #e23b2e); color: #fff; border-color: #fff;
+    box-shadow: 0 0 12px 3px var(--led, #e23b2e); animation: latir 1.4s ease-in-out infinite;
+  }
+  .casillero.listo { border-color: var(--verde); background: var(--verde-claro); }
+  @keyframes latir { 50% { box-shadow: 0 0 3px 0 var(--led, #e23b2e); } }
+  .estado-past { margin-top: 10px; font-size: 15px; text-align: center; color: var(--suave); }
 
   /* Formulario (hoja inferior) */
   .fondo-modal {
@@ -129,20 +206,20 @@
   }
   .fondo-modal.abierto { display: flex; }
   .modal {
-    background: #fff; width: 100%; max-width: 720px; max-height: 92vh; overflow-y: auto;
+    background: var(--tarjeta); width: 100%; max-width: 720px; max-height: 92vh; overflow-y: auto;
     border-radius: 18px 18px 0 0; padding: 18px 16px 22px;
   }
   .modal h2 { margin: 0 0 12px; font-size: 21px; }
   label { display: block; font-weight: 600; font-size: 15px; margin: 12px 0 4px; }
   label .opc { font-weight: 400; color: var(--suave); }
-  input[type=text], input[type=tel], input[type=time], textarea, select {
+  input[type=text], input[type=tel], input[type=time], input[type=date], textarea, select {
     width: 100%; font: inherit; padding: 12px; border-radius: 10px;
-    border: 1px solid var(--borde); background: #fff;
+    border: 1px solid var(--borde); background: var(--campo); color: var(--texto);
   }
   textarea { min-height: 80px; resize: vertical; }
   .dias { display: flex; gap: 5px; }
   .dias button {
-    flex: 1; border: 1px solid var(--borde); background: #fff; border-radius: 10px;
+    flex: 1; border: 1px solid var(--borde); background: var(--campo); color: var(--texto); border-radius: 10px;
     padding: 10px 0; font: inherit; font-weight: 600; cursor: pointer; color: var(--suave);
   }
   .dias button.on { background: var(--verde); border-color: var(--verde); color: #fff; }
@@ -169,7 +246,7 @@
   .frase input { flex: 1; }
   .frase .btn-ico { width: 46px; height: auto; }
   .barra-guardar {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: rgba(246,243,238,.95);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--barra);
     border-top: 1px solid var(--borde); padding: 10px 12px; display: none;
   }
   .barra-guardar.visible { display: block; }
@@ -177,7 +254,7 @@
 
   .toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
-    background: var(--texto); color: #fff; padding: 12px 18px; border-radius: 12px;
+    background: var(--toast-f); color: var(--toast-t); padding: 12px 18px; border-radius: 12px;
     font-size: 16px; z-index: 30; display: none; max-width: 90%; text-align: center;
   }
 </style>
@@ -185,12 +262,14 @@
 <body>
 
 <header>
+  <button type="button" class="boton-tema" id="botonTema" onclick="cambiarTema()"></button>
   <h1>XiaoZhi de mamá</h1>
   <p id="estadoEquipo">Configuración del equipo</p>
 </header>
 
 <nav>
-  <button class="activa" data-tab="familia"><span class="ico">👨‍👩‍👧</span>Familia</button>
+  <button class="activa" data-tab="usuaria"><span class="ico">👵</span>Usuaria</button>
+  <button data-tab="familia"><span class="ico">👨‍👩‍👧</span>Familia</button>
   <button data-tab="recordatorios"><span class="ico">⏰</span>Recordatorios</button>
   <button data-tab="pastillero"><span class="ico">💊</span>Pastillero</button>
   <button data-tab="ajustes"><span class="ico">⚙️</span>Ajustes</button>
@@ -201,8 +280,21 @@
     Vista previa con datos de ejemplo: los cambios no se guardan en el equipo.
   </div>
 
+  <!-- ===================== USUARIA ===================== -->
+  <section class="seccion activa" id="sec-usuaria">
+    <p class="intro">Los datos de mamá. Después de cambiar algo, tocá <b>Guardar datos</b>.</p>
+    <div id="panelUsuaria"></div>
+
+    <div class="tarjeta">
+      <div class="grupo-tit"><span class="ico">❤️</span>Presión arterial</div>
+      <div class="sub">Anotá cada vez que se toma la presión. Se guarda solo, sin tocar "Guardar datos".</div>
+      <button class="boton agregar" style="margin-top:10px" onclick="editarPresion(-1)">＋ Anotar medición</button>
+      <div id="listaPresion"></div>
+    </div>
+  </section>
+
   <!-- ===================== FAMILIA ===================== -->
-  <section class="seccion activa" id="sec-familia">
+  <section class="seccion" id="sec-familia">
     <p class="intro">Las personas cercanas a mamá. XiaoZhi usa estos datos para responderle,
       por ejemplo: <i>"¿cuál es el teléfono de Julio?"</i> o <i>"¿dónde vive Sofi?"</i></p>
     <div id="listaFamilia"></div>
@@ -242,9 +334,11 @@
       El número es la cantidad de remedios de cada casillero: tocalo para ver cuáles son.</p>
     <div class="tarjeta">
       <table class="grilla" id="grilla"></table>
+      <div class="estado-past" id="estadoPast"></div>
       <div class="detalle-casillero" id="detalleCasillero"></div>
     </div>
     <div id="listaFranjas"></div>
+    <div id="panelRemedios"></div>
   </section>
 
   <!-- ===================== AJUSTES ===================== -->
@@ -254,8 +348,8 @@
   </section>
 </main>
 
-<div class="barra-guardar" id="barraGuardar">
-  <button class="boton" onclick="guardarAjustes()">Guardar ajustes</button>
+<div class="barra-guardar visible" id="barraGuardar">
+  <button class="boton" id="botonGuardar" onclick="guardarPestana()">Guardar datos</button>
 </div>
 
 <!-- Formulario reutilizable -->
@@ -285,19 +379,21 @@ const AJUSTES_BASE = {
                      "Buen día, ¿cómo dormiste?"] },
   bienestar: { activo: true, horas: 14 },
   resumen: { activo: true, hora: "22:00" },
-  remedios: { avisos: 3, minutos: 10 },
+  remedios: { activo: true, avisos: 3, minutos: 10 },
   pastillero: { conectar: false, ip: "" },
   noticias: { activo: true, enSaludo: false, fuente: "infobae", cantidad: 3 },
   mama: { nombre: "", apodo: "", cumple: "" },
   radios: [],
   volumen: 70,
 };
-let datos = { familia: [], recordatorios: [], pastillero: { franjas: {} }, ajustes: {}, compras: [] };
+let datos = { familia: [], recordatorios: [], pastillero: { franjas: {} }, ajustes: {}, compras: [], presion: [] };
 let estadoEquipo = {};
 let modoDemo = false;
 let casilleroSel = null;
 
 const DEMO = {
+  presion: [{ fecha: "2026-11-29", hora: "09:00", max: 130, min: 80, pulso: 72, nota: "" },
+            { fecha: "2026-11-27", hora: "20:30", max: 145, min: 90, pulso: 0, nota: "Le dolía la cabeza" }],
   compras: [{ item: "harina", fecha: "25/11" }, { item: "yerba", fecha: "25/11" }],
   familia: [
     { nombre: "Julio", apodo: "Julito", parentesco: "Hijo", telefono: "11 5555-1234",
@@ -340,6 +436,7 @@ async function cargar() {
     datos.pastillero = d.pastillero || { franjas: {} };
     datos.ajustes = d.ajustes || {};
     datos.compras = d.compras || [];
+    datos.presion = d.presion || [];
     estadoEquipo = d.estado || {};
     mostrarEstado(estadoEquipo);
   } catch (e) {
@@ -365,6 +462,7 @@ function normalizar() {
   if (!Array.isArray(datos.familia)) datos.familia = [];
   if (!Array.isArray(datos.recordatorios)) datos.recordatorios = [];
   if (!Array.isArray(datos.compras)) datos.compras = [];
+  if (!Array.isArray(datos.presion)) datos.presion = [];
   if (!datos.pastillero || typeof datos.pastillero !== "object") datos.pastillero = {};
   if (!datos.pastillero.franjas || typeof datos.pastillero.franjas !== "object") datos.pastillero.franjas = {};
   for (const f of FRANJAS) {
@@ -452,15 +550,33 @@ function diasMarcados() {
 // ------------------------------------------------------------------
 // Pestañas
 // ------------------------------------------------------------------
+function mostrarBotonTema() {
+  const oscuro = document.documentElement.classList.contains("oscuro");
+  const b = document.getElementById("botonTema");
+  b.textContent = oscuro ? "☀️" : "🌙";
+  b.title = oscuro ? "Pasar a modo claro" : "Pasar a modo oscuro";
+}
+function cambiarTema() {
+  const oscuro = document.documentElement.classList.toggle("oscuro");
+  try { localStorage.setItem("tema", oscuro ? "oscuro" : "claro"); } catch (e) {}
+  mostrarBotonTema();
+}
+mostrarBotonTema();
+
+let pestanaActiva = "usuaria";
+function guardarPestana() { if (pestanaActiva === "usuaria") guardarUsuaria(); else guardarAjustes(); }
 document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("activa", x === b));
   document.querySelectorAll(".seccion").forEach(s =>
     s.classList.toggle("activa", s.id === "sec-" + b.dataset.tab));
-  document.getElementById("barraGuardar").classList.toggle("visible", b.dataset.tab === "ajustes");
+  pestanaActiva = b.dataset.tab;
+  if (pestanaActiva === "pastillero") consultarPastillero();
+  document.getElementById("barraGuardar").classList.toggle("visible", pestanaActiva === "ajustes" || pestanaActiva === "usuaria");
+  document.getElementById("botonGuardar").textContent = pestanaActiva === "usuaria" ? "Guardar datos" : "Guardar ajustes";
   window.scrollTo(0, 0);
 }));
 
-function dibujarTodo() { dibujarFamilia(); dibujarRecordatorios(); dibujarCompras(); dibujarPastillero(); dibujarAjustes(); }
+function dibujarTodo() { dibujarUsuaria(); dibujarPresion(); dibujarRemedios(); dibujarFamilia(); dibujarRecordatorios(); dibujarCompras(); dibujarPastillero(); dibujarAjustes(); }
 
 // ------------------------------------------------------------------
 // 1) Familia
@@ -744,7 +860,7 @@ function dibujarPastillero() {
     for (let d = 0; d < 7; d++) {
       const meds = medsDelCasillero(f.id, d);
       const sel = casilleroSel && casilleroSel.f === f.id && casilleroSel.d === d;
-      html += `<td class="casillero ${meds.length ? f.id : "vacio-c"} ${sel ? "sel" : ""}"
+      html += `<td id="c-${f.id}-${d}" class="casillero ${meds.length ? f.id : "vacio-c"} ${sel ? "sel" : ""}"
                    onclick="elegirCasillero('${f.id}', ${d})">
                  <span class="n">${meds.length || "–"}</span>
                </td>`;
@@ -752,6 +868,7 @@ function dibujarPastillero() {
     html += "</tr>";
   }
   document.getElementById("grilla").innerHTML = html;
+  marcarLed();
   dibujarDetalleCasillero();
 
   // Franjas con sus remedios
@@ -780,6 +897,46 @@ function dibujarPastillero() {
     </div>`;
   }).join("");
 }
+
+// ------------------------------------------------------------------
+// LED del pastillero real (XiaoZhi lo consulta; acá sólo se muestra)
+// ------------------------------------------------------------------
+let estadoPast = null;
+function marcarLed() {
+  document.querySelectorAll("#grilla .casillero").forEach(c => {
+    c.classList.remove("led", "listo"); c.style.removeProperty("--led");
+  });
+  const t = document.getElementById("estadoPast"), p = estadoPast;
+  if (!p) { t.textContent = ""; return; }
+  if (p.sinConfigurar) { t.textContent = "Para ver el LED del pastillero, conectalo en Ajustes."; return; }
+  if (!p.conectado) { t.textContent = "⚠️ Sin conexión con el pastillero."; return; }
+  const f = FRANJAS[p.fila];
+  const celda = f && p.dia >= 0 ? document.getElementById("c-" + f.id + "-" + p.dia) : null;
+  if (celda && p.encendido) {
+    celda.classList.add("led");
+    if (/^[0-9a-f]{6}$/i.test(p.color || "")) celda.style.setProperty("--led", "#" + p.color);
+    t.textContent = "💡 Ahora está encendido: " + f.nombre + " del " + DIAS[p.dia];
+  } else if (celda && p.confirmado) {
+    celda.classList.add("listo");
+    t.textContent = "✅ Ya confirmó: " + f.nombre + " del " + DIAS[p.dia];
+  } else {
+    t.textContent = "El pastillero está apagado (no es horario de toma).";
+  }
+}
+async function consultarPastillero() {
+  if (pestanaActiva !== "pastillero" || document.hidden) return;
+  if (modoDemo) {
+    estadoPast = { conectado: true, encendido: true, dia: (new Date().getDay() + 6) % 7, fila: 0, color: "e23b2e" };
+  } else {
+    try {
+      const r = await fetch("/api/pastillero-estado", { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status);
+      estadoPast = await r.json();
+    } catch (e) { estadoPast = { conectado: false }; }
+  }
+  marcarLed();
+}
+setInterval(consultarPastillero, 5000);
 
 function elegirCasillero(f, d) {
   casilleroSel = (casilleroSel && casilleroSel.f === f && casilleroSel.d === d) ? null : { f, d };
@@ -864,16 +1021,12 @@ const FUENTES = [
   { id: "google",     nombre: "Google Noticias (a prueba)" },
 ];
 
-function metros(puertas) { return (puertas * 0.75).toFixed(2).replace(".", ",") + " m"; }
-
-function dibujarAjustes() {
-  const a = datos.ajustes, e = estadoEquipo;
-  setTimeout(() => {
-    mostrarEjemploSaludo();
-    const c = document.getElementById("aDecirFecha");
-    if (c) c.onchange = mostrarEjemploSaludo;
-  }, 0);
-  document.getElementById("panelAjustes").innerHTML = `
+// ------------------------------------------------------------------
+// 0) Usuaria
+// ------------------------------------------------------------------
+function dibujarUsuaria() {
+  const a = datos.ajustes;
+  document.getElementById("panelUsuaria").innerHTML = `
     <div class="tarjeta">
       <div class="grupo-tit"><span class="ico">👵</span>Mamá</div>
       <div class="sub">XiaoZhi la llama así al saludarla y al recordarle cosas.</div>
@@ -884,7 +1037,133 @@ function dibujarAjustes() {
       <label>Cumpleaños <span class="opc">(día/mes/año)</span></label>
       <input type="text" id="aMamaCumple" value="${esc(a.mama.cumple)}" placeholder="Ej.: 05/05/1943" inputmode="numeric">
     </div>
+  `;
+}
+function guardarUsuaria() {
+  const cumpleMama = val("aMamaCumple");
+  if (cumpleMama && !/^\d{1,2}\/\d{1,2}(\/\d{4})?$/.test(cumpleMama)) { aviso("El cumpleaños de mamá va como día/mes/año"); return; }
+  datos.ajustes.mama = { nombre: val("aMamaNombre"), apodo: val("aMamaApodo"), cumple: cumpleMama };
+  guardar("ajustes");
+}
 
+// ------------------------------------------------------------------
+// Presión arterial
+// ------------------------------------------------------------------
+const MAX_PRESION = 100;   // las más viejas se van borrando (entra en la memoria del equipo)
+let verTodaPresion = false;
+const dos = n => String(n).padStart(2, "0");
+
+function fechaLinda(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  if (!m) return iso || "";
+  return DIAS[(new Date(+m[1], +m[2] - 1, +m[3]).getDay() + 6) % 7] + " " + m[3] + "/" + m[2] + "/" + m[1];
+}
+
+function dibujarPresion() {
+  const cont = document.getElementById("listaPresion");
+  const lista = datos.presion;
+  if (lista.length === 0) { cont.innerHTML = `<div class="vacio">Todavía no hay mediciones.</div>`; return; }
+  const ver = verTodaPresion ? lista : lista.slice(0, 7);
+  cont.innerHTML = ver.map((p, i) => `
+    <div class="med" style="cursor:pointer" onclick="editarPresion(${i})">
+      <div class="sub">${esc(fechaLinda(p.fecha))}${p.hora ? " · " + esc(p.hora) : ""}</div>
+      <div class="dato"><b style="font-size:22px">${esc(p.max)} / ${esc(p.min)}</b>
+        ${p.pulso ? " &nbsp;pulso " + esc(p.pulso) : ""}</div>
+      ${p.nota ? `<div class="sub">${esc(p.nota)}</div>` : ""}
+    </div>`).join("") +
+    (lista.length > 7 ? `<div class="atajos"><button type="button" onclick="verTodaPresion=!verTodaPresion; dibujarPresion()">
+      ${verTodaPresion ? "Ver solo las últimas" : "Ver las " + lista.length + " mediciones"}</button></div>` : "");
+}
+
+function editarPresion(i) {
+  const h = new Date();
+  const p = i >= 0 ? datos.presion[i] : { fecha: h.getFullYear() + "-" + dos(h.getMonth() + 1) + "-" + dos(h.getDate()),
+    hora: dos(h.getHours()) + ":" + dos(h.getMinutes()), max: "", min: "", pulso: "", nota: "" };
+  abrirModal(`
+    <h2>${i >= 0 ? "Editar medición" : "Nueva medición"}</h2>
+    <label>Día</label>
+    <input type="date" id="prFecha" value="${esc(p.fecha)}">
+    <label>Hora <span class="opc">(opcional)</span></label>
+    <input type="time" id="prHora" value="${esc(p.hora)}">
+    <label>Máxima <span class="opc">(alta, ej.: 120)</span></label>
+    <input type="text" id="prMax" inputmode="numeric" value="${esc(p.max)}">
+    <label>Mínima <span class="opc">(baja, ej.: 80)</span></label>
+    <input type="text" id="prMin" inputmode="numeric" value="${esc(p.min)}">
+    <label>Pulso <span class="opc">(opcional)</span></label>
+    <input type="text" id="prPulso" inputmode="numeric" value="${p.pulso ? esc(p.pulso) : ""}">
+    <label>Nota <span class="opc">(opcional)</span></label>
+    <input type="text" id="prNota" maxlength="60" value="${esc(p.nota)}" placeholder="Ej.: antes del desayuno">
+    <div class="botones-modal">
+      ${i >= 0 ? `<button class="boton peligro" onclick="borrarPresion(${i})">Borrar</button>` : ""}
+      <button class="boton sec" onclick="cerrarModal()">Cancelar</button>
+      <button class="boton" onclick="guardarPresion(${i})">Guardar</button>
+    </div>`);
+}
+
+function guardarPresion(i) {
+  let max = +val("prMax"), min = +val("prMin");
+  // "12" y "8" se entienden como 120 y 80, como se suele decir
+  if (max > 0 && max < 30) max *= 10;
+  if (min > 0 && min < 20) min *= 10;
+  const pulso = val("prPulso") ? +val("prPulso") : 0;
+  const fecha = val("prFecha");
+  if (!fecha) { aviso("Elegí el día"); return; }
+  if (!Number.isInteger(max) || max < 60 || max > 260) { aviso("Revisá la máxima (ej.: 120)"); return; }
+  if (!Number.isInteger(min) || min < 30 || min > 160 || min >= max) { aviso("Revisá la mínima (ej.: 80)"); return; }
+  if (pulso && (!Number.isInteger(pulso) || pulso < 30 || pulso > 220)) { aviso("Revisá el pulso (ej.: 70)"); return; }
+  const p = { fecha, hora: val("prHora"), max, min, pulso, nota: val("prNota") };
+  if (i >= 0) datos.presion[i] = p; else datos.presion.push(p);
+  // la más nueva primero
+  datos.presion.sort((a, b) => (b.fecha + " " + b.hora).localeCompare(a.fecha + " " + a.hora));
+  datos.presion = datos.presion.slice(0, MAX_PRESION);
+  cerrarModal(); dibujarPresion(); guardar("presion");
+}
+
+function borrarPresion(i) {
+  if (!confirm("¿Borrar esta medición?")) return;
+  datos.presion.splice(i, 1);
+  cerrarModal(); dibujarPresion(); guardar("presion");
+}
+
+// ------------------------------------------------------------------
+// Avisos de los remedios (pestaña Pastillero): se guardan solos
+// ------------------------------------------------------------------
+function dibujarRemedios() {
+  const r = datos.ajustes.remedios;
+  document.getElementById("panelRemedios").innerHTML = `
+    <div class="tarjeta">
+      <div class="grupo-tit"><span class="ico">🔔</span>Avisos de los remedios</div>
+      <div class="sub">XiaoZhi le avisa a la hora de cada toma y, si no confirma, se lo vuelve a decir.
+        Se guarda solo. También se cambia por Telegram con <b>/ajustes</b>.</div>
+      <label class="interruptor">Que XiaoZhi avise los remedios
+        <input type="checkbox" id="aRemActivo" ${r.activo ? "checked" : ""} onchange="guardarRemedios()"></label>
+      <div id="opcionesRemedios" style="${r.activo ? "" : "opacity:.45"}">
+        <label>Cuántas veces avisarle: <span class="valor" id="aRemAvTxt">${r.avisos}</span></label>
+        <input type="range" id="aRemAv" min="1" max="10" step="1" value="${r.avisos}" ${r.activo ? "" : "disabled"}
+          oninput="document.getElementById('aRemAvTxt').textContent = this.value" onchange="guardarRemedios()">
+        <label>Tiempo entre un aviso y otro: <span class="valor" id="aRemMinTxt">${r.minutos} min</span></label>
+        <input type="range" id="aRemMin" min="1" max="120" step="1" value="${r.minutos}" ${r.activo ? "" : "disabled"}
+          oninput="document.getElementById('aRemMinTxt').textContent = this.value + ' min'" onchange="guardarRemedios()">
+      </div>
+    </div>`;
+}
+function guardarRemedios() {
+  datos.ajustes.remedios = { activo: document.getElementById("aRemActivo").checked,
+    avisos: +document.getElementById("aRemAv").value, minutos: +document.getElementById("aRemMin").value };
+  dibujarRemedios();
+  guardar("ajustes");
+}
+
+function metros(puertas) { return (puertas * 0.75).toFixed(2).replace(".", ",") + " m"; }
+
+function dibujarAjustes() {
+  const a = datos.ajustes, e = estadoEquipo;
+  setTimeout(() => {
+    mostrarEjemploSaludo();
+    const c = document.getElementById("aDecirFecha");
+    if (c) c.onchange = mostrarEjemploSaludo;
+  }, 0);
+  document.getElementById("panelAjustes").innerHTML = `
     <div class="tarjeta">
       <div class="grupo-tit"><span class="ico">📡</span>Radar de presencia</div>
       <div class="sub">Ahora: ${esc(e.presencia || "sin datos")}</div>
@@ -929,18 +1208,6 @@ function dibujarAjustes() {
     </div>
 
     <div class="tarjeta">
-      <div class="grupo-tit"><span class="ico">💊</span>Avisos de los remedios</div>
-      <div class="sub">Si mamá no confirma que tomó los remedios, XiaoZhi se lo vuelve a decir.
-        Acá elegís cuántas veces y cada cuánto. También se cambia por Telegram con <b>/ajustes</b>.</div>
-      <label>Cuántas veces avisarle: <span class="valor" id="aRemAvTxt">${a.remedios.avisos}</span></label>
-      <input type="range" id="aRemAv" min="1" max="10" step="1" value="${a.remedios.avisos}"
-        oninput="document.getElementById('aRemAvTxt').textContent = this.value">
-      <label>Tiempo entre un aviso y otro: <span class="valor" id="aRemMinTxt">${a.remedios.minutos} min</span></label>
-      <input type="range" id="aRemMin" min="1" max="120" step="1" value="${a.remedios.minutos}"
-        oninput="document.getElementById('aRemMinTxt').textContent = this.value + ' min'">
-    </div>
-
-    <div class="tarjeta">
       <div class="grupo-tit"><span class="ico">📋</span>Resumen diario</div>
       <div class="sub">Todos los días, a la hora que elijas, te llega por Telegram cómo fue el día de mamá:
         cuándo durmió y se levantó, los recordatorios que confirmó, lo que anotó en compras y cuánto charló con XiaoZhi.
@@ -953,7 +1220,7 @@ function dibujarAjustes() {
     <div class="tarjeta">
       <div class="grupo-tit"><span class="ico">💊</span>Conexión con el pastillero</div>
       <div class="sub">Estado: ${esc(e.pastillero || "sin datos")}</div>
-      <label class="interruptor">Recordar los remedios según el pastillero
+      <label class="interruptor">Escuchar el botón del pastillero
         <input type="checkbox" id="aPastConectar" ${a.pastillero.conectar ? "checked" : ""}></label>
       <label>Dirección IP del pastillero</label>
       <input type="text" id="aPastIp" value="${esc(a.pastillero.ip)}" placeholder="Ej.: 192.168.0.50" inputmode="decimal">
@@ -1038,13 +1305,9 @@ function guardarAjustes() {
   const horaResumen = val("aResumenHora");
   if (chk("aResumen") && !/^\d{2}:\d{2}$/.test(horaResumen)) { aviso("Elegí la hora del resumen"); return; }
   a.resumen = { activo: chk("aResumen"), hora: horaResumen || "22:00" };
-  a.remedios = { avisos: num("aRemAv"), minutos: num("aRemMin") };
   a.pastillero = { conectar: chk("aPastConectar"), ip };
   a.noticias = { activo: chk("aNotActivo"), enSaludo: chk("aNotSaludo"),
                  fuente: document.getElementById("aNotFuente").value, cantidad: num("aNotCant") };
-  const cumpleMama = val("aMamaCumple");
-  if (cumpleMama && !/^\d{1,2}\/\d{1,2}(\/\d{4})?$/.test(cumpleMama)) { aviso("El cumpleaños de mamá va como día/mes/año"); return; }
-  a.mama = { nombre: val("aMamaNombre"), apodo: val("aMamaApodo"), cumple: cumpleMama };
   a.volumen = num("aVol");
   guardar("ajustes");
 }
@@ -1056,7 +1319,7 @@ function exportarCopia() {
   const copia = {
     schema: "xiaozhi-madre-backup", version: 1, fecha: new Date().toISOString(),
     familia: datos.familia, recordatorios: datos.recordatorios,
-    pastillero: datos.pastillero, ajustes: datos.ajustes, compras: datos.compras,
+    pastillero: datos.pastillero, ajustes: datos.ajustes, compras: datos.compras, presion: datos.presion,
   };
   const blob = new Blob([JSON.stringify(copia, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
@@ -1147,7 +1410,8 @@ function leerCopia(input) {
     let nuevo;
     if (c.schema === "xiaozhi-madre-backup") {
       nuevo = { familia: c.familia || [], recordatorios: c.recordatorios || [],
-                pastillero: c.pastillero || { franjas: {} }, ajustes: c.ajustes || {}, compras: c.compras || [] };
+                pastillero: c.pastillero || { franjas: {} }, ajustes: c.ajustes || {}, compras: c.compras || [],
+                presion: c.presion };
     } else if (c.schema === "xiaozhi-care-backup") {
       nuevo = convertirCopiaVieja(c);
     } else {
@@ -1193,12 +1457,13 @@ async function aplicarImportacion() {
   datos.pastillero = n.pastillero;
   datos.ajustes = n.ajustes;
   datos.compras = n.compras || [];
+  if (Array.isArray(n.presion)) datos.presion = n.presion;   // copias viejas no la traen
   delete n.repetidos;
   normalizar();
   cerrarModal();
   dibujarTodo();
   if (modoDemo) { aviso("Vista previa: importado sólo en pantalla"); return; }
-  for (const s of ["familia", "recordatorios", "pastillero", "ajustes", "compras"]) {
+  for (const s of ["familia", "recordatorios", "pastillero", "ajustes", "compras", "presion"]) {
     await guardar(s);
   }
   aviso("✓ Copia importada y guardada en el XiaoZhi");

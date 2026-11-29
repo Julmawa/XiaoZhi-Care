@@ -81,6 +81,7 @@ private:
     std::string pastillero_ = "{}";
     std::string ajustes_ = "{}";
     std::string compras_ = "[]";
+    std::string presion_ = "[]";   // registro de presión arterial (lo carga la página)
     httpd_handle_t servidor_ = nullptr;
     std::function<std::string()> presencia_;
     std::function<int()> radar_;
@@ -107,6 +108,9 @@ private:
         int noticias_cantidad = 3;
         bool resumen_activo = true;
         std::string resumen_hora = "22:00";
+        bool past_conectar = false;    // preguntarle al pastillero si se confirmó la toma
+        std::string past_ip;
+        bool remedios_activo = true;   // XiaoZhi avisa los remedios del pastillero
         int remedios_avisos = 3;     // veces que se le repite el aviso de los remedios
         int remedios_minutos = 10;   // minutos entre un aviso y el siguiente
     };
@@ -122,6 +126,7 @@ private:
         bool repetir = false;
         bool avisar = false;
         bool remedio = false;
+        int franja = -1;           // remedios: 0 mañana, 1 tarde, 2 noche
         std::string hora;          // "21:00" (para el resumen)
         std::string corto;         // texto corto para el resumen ("remedios de la noche")
         std::string rec_id;        // id del recordatorio (para registrar qué pasó)
@@ -131,6 +136,13 @@ private:
         int64_t proximo_ms = 0;    // cuándo decirlo (otra vez)
     };
     std::vector<Aviso> avisos_;
+    // ---- Pastillero (ESP32-C3 en la misma red): se lee su /api/state
+    void ConsultarPastillero();
+    std::string past_vista_ = "{\"conectado\":false}";  // LED del pastillero, para la página
+    std::string past_colores_[3];                       // color de cada franja en el pastillero
+    static int PastilleroHandler(httpd_req_t* req);
+    std::string past_estado_ = "sin configurar";   // protegido por mutex_
+    int past_dia_[3] = {-1, -1, -1};               // día (AAAAMMDD) en que confirmó cada franja
     // Repeticiones de un aviso (los de remedios se regulan en Ajustes). Llamar con mutex_ tomado.
     int VecesAviso(const Aviso& a) const;
     int MinutosAviso(const Aviso& a) const;

@@ -28,6 +28,7 @@
 #include "display.h"
 #include "http.h"
 #include "network_interface.h"
+#include "settings.h"
 #include "mcp_server.h"
 #include "telegram_bot.h"
 
@@ -280,6 +281,9 @@ void Madre::Tarea() {
                 continue;
             }
         }
+        if (aviso_hora && vuelta % 10 == 5) {
+            ConsultarPastillero();
+        }
         ProcesarAvisos(ahora);
     }
 }
@@ -310,6 +314,7 @@ void Madre::IniciarAlmacenamiento() {
     pastillero_ = Leer("pastill", "{}");
     ajustes_ = Leer("ajustes", "{}");
     compras_ = Leer("compras", "[]");
+    presion_ = Leer("presion", "[]");
     ESP_LOGI(TAG, "Datos cargados (%s): familia %u B, recordatorios %u B, pastillero %u B, ajustes %u B",
              particion_.c_str(), (unsigned)familia_.size(), (unsigned)recordatorios_.size(),
              (unsigned)pastillero_.size(), (unsigned)ajustes_.size());
@@ -353,6 +358,7 @@ std::string* Madre::Campo(const std::string& seccion, const char** clave_nvs, bo
     if (seccion == "pastillero")    { *clave_nvs = "pastill";  *es_lista = false; return &pastillero_; }
     if (seccion == "ajustes")       { *clave_nvs = "ajustes";  *es_lista = false; return &ajustes_; }
     if (seccion == "compras")       { *clave_nvs = "compras";  *es_lista = true;  return &compras_; }
+    if (seccion == "presion")       { *clave_nvs = "presion";  *es_lista = true;  return &presion_; }
     return nullptr;
 }
 
@@ -402,7 +408,7 @@ void Madre::IniciarServidor() {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = 80;
     cfg.ctrl_port = 32790;          // distinto del que usa la configuración de WiFi
-    cfg.max_uri_handlers = 8;
+    cfg.max_uri_handlers = 10;
     cfg.stack_size = 8192;
     cfg.lru_purge_enable = true;
 
@@ -424,8 +430,14 @@ void Madre::IniciarServidor() {
     config.handler = &Madre::ConfigHandler;
     httpd_register_uri_handler(servidor_, &config);
 
+    httpd_uri_t pastillero = {};
+    pastillero.uri = "/api/pastillero-estado";
+    pastillero.method = HTTP_GET;
+    pastillero.handler = &Madre::PastilleroHandler;
+    httpd_register_uri_handler(servidor_, &pastillero);
+
     static const char* const kSecciones[] = {"/api/familia", "/api/recordatorios", "/api/pastillero",
-                                             "/api/ajustes", "/api/compras"};
+                                             "/api/ajustes", "/api/compras", "/api/presion"};
     for (const char* uri : kSecciones) {
         httpd_uri_t g = {};
         g.uri = uri;
@@ -443,6 +455,19 @@ int Madre::PaginaHandler(httpd_req_t* req) {
     return httpd_resp_send(req, config_html_start, largo);
 }
 
+// Lo que muestra ahora el pastillero (se actualiza cada 10 s desde la tarea principal)
+int Madre::PastilleroHandler(httpd_req_t* req) {
+    auto& m = GetInstance();
+    std::string json;
+    {
+        std::lock_guard<std::mutex> lock(m.mutex_);
+        json = m.aj_.past_conectar ? m.past_vista_ : std::string("{\"conectado\":false,\"sinConfigurar\":true}");
+    }
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, json.data(), json.size());
+}
+
 int Madre::ConfigHandler(httpd_req_t* req) {
     auto& m = GetInstance();
     std::string json;
@@ -450,7 +475,7 @@ int Madre::ConfigHandler(httpd_req_t* req) {
         std::lock_guard<std::mutex> lock(m.mutex_);
         json = "{\"familia\":" + m.familia_ + ",\"recordatorios\":" + m.recordatorios_ +
                ",\"pastillero\":" + m.pastillero_ + ",\"ajustes\":" + m.ajustes_ +
-               ",\"compras\":" + m.compras_;
+               ",\"compras\":" + m.compras_ + ",\"presion\":" + m.presion_;
     }
     json += ",\"estado\":" + m.EstadoJson() + "}";
     httpd_resp_set_type(req, "application/json; charset=utf-8");
@@ -521,6 +546,11 @@ int Madre::GuardarHandler(httpd_req_t* req) {
 }
 
 std::string Madre::EstadoJson() {
+    std::string past;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        past = aj_.past_conectar ? past_estado_ : std::string("sin conectar");
+    }
     std::string hora = "sin hora todavía";
     if (RelojEnHora()) {
         time_t ahora = time(nullptr);
@@ -543,7 +573,7 @@ std::string Madre::EstadoJson() {
     return "{\"hora\":\"" + JsonEsc(hora) + "\",\"ip\":\"" + JsonEsc(IpActual()) +
            "\",\"wifi\":\"" + JsonEsc(wifi) + "\",\"presencia\":\"" + JsonEsc(presencia) +
            "\",\"version\":\"" + JsonEsc(app ? app->version : "") +
-           "\",\"pastillero\":\"conexión disponible en la próxima versión\"}";
+           "\",\"pastillero\":\"" + JsonEsc(past) + "\"}";
 }
 
 // ----------------------------------------------------------------------------
@@ -592,6 +622,10 @@ void Madre::AplicarAjustes() {
     a.resumen_activo = Bool(res, "activo", true);
     if (Str(res, "hora").size() == 5) a.resumen_hora = Str(res, "hora");
     const cJSON* rem = cJSON_GetObjectItemCaseSensitive(raiz, "remedios");
+    const cJSON* past = cJSON_GetObjectItemCaseSensitive(raiz, "pastillero");
+    a.past_conectar = Bool(past, "conectar", false);
+    a.past_ip = Str(past, "ip");
+    a.remedios_activo = Bool(rem, "activo", true);
     a.remedios_avisos = num(rem, "avisos", 3);
     a.remedios_minutos = num(rem, "minutos", 10);
     if (a.remedios_avisos < 1) a.remedios_avisos = 1;
@@ -611,6 +645,9 @@ void Madre::AplicarAjustes() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         aj_ = a;
+        if (!a.remedios_activo) {   // apagados: sacar también los que estaban pendientes
+            std::erase_if(avisos_, [](const Aviso& v) { return v.remedio; });
+        }
     }
 
     if (radar_config_) {
@@ -641,6 +678,7 @@ const Interruptor kInterruptores[] = {
     {"aviradar", "radar", "avisosTelegram", false, "🔔 Avisos del radar por Telegram"},
     {"saludo", "saludo", "activo", true, "🌅 Saludo cuando se levanta"},
     {"bienestar", "bienestar", "activo", true, "💛 Aviso si no hay señales"},
+    {"remedios", "remedios", "activo", true, "💊 Avisos de los remedios"},
     {"noticias", "noticias", "activo", true, "📰 Noticias"},
     {"resumen", "resumen", "activo", true, "📋 Resumen del día"},
 };
@@ -705,8 +743,10 @@ std::string Madre::TextoAjustes(std::string& botones) {
     t += "💛 Aviso si no hay señales en " + std::to_string(a.bienestar_horas) + " horas\n";
     t += "🌅 Saludo después de " + std::to_string(a.saludo_horas_quieta) + " horas quieta\n";
     t += "📰 Noticias: " + std::to_string(a.noticias_cantidad) + " por vez\n";
-    t += "💊 Remedios: " + std::to_string(a.remedios_avisos) +
-         (a.remedios_avisos == 1 ? " aviso" : " avisos, cada " + std::to_string(a.remedios_minutos) + " minutos") +
+    t += "💊 Remedios: " +
+         (!a.remedios_activo ? std::string("XiaoZhi no los avisa")
+          : std::to_string(a.remedios_avisos) +
+                (a.remedios_avisos == 1 ? " aviso" : " avisos, cada " + std::to_string(a.remedios_minutos) + " minutos")) +
          "\n\nTambién podés escribir:\n"
          "/ajustes avisos 4  (avisos de remedios, de 1 a 10)\n"
          "/ajustes minutos 15  (entre aviso y aviso, de 1 a 120)\n"
@@ -1012,11 +1052,23 @@ void Madre::RevisarAgenda(int64_t ahora) {
 
     // Remedios del pastillero a la hora de cada franja
     static const char* const kFranjas[][2] = {{"manana", "mañana"}, {"tarde", "tarde"}, {"noche", "noche"}};
-    raiz = cJSON_Parse(GetSeccion("pastillero").c_str());
+    bool avisar_remedios;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        avisar_remedios = aj_.remedios_activo;
+    }
+    raiz = avisar_remedios ? cJSON_Parse(GetSeccion("pastillero").c_str()) : nullptr;
     const cJSON* franjas = cJSON_GetObjectItemCaseSensitive(raiz, "franjas");
     for (auto& fr : kFranjas) {
         const cJSON* f = cJSON_GetObjectItemCaseSensitive(franjas, fr[0]);
         if (!cJSON_IsObject(f) || Str(f, "hora") != hhmm) continue;
+        const int franja = (int)(&fr - kFranjas);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (past_dia_[franja] == (tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday) {
+                continue;   // ya confirmó en el pastillero antes de la hora del aviso
+            }
+        }
         // Simple para ella: qué casillero abrir y cuántas pastillas tiene.
         // Los colores van aparte, por si pregunta; los nombres de los remedios no se dicen.
         std::string lista, colores;
@@ -1038,6 +1090,7 @@ void Madre::RevisarAgenda(int64_t ahora) {
         a.repetir = true;
         a.avisar = true;
         a.remedio = true;
+        a.franja = franja;
         a.corto = std::string("remedios de la ") + fr[1];
         nuevos.push_back(a);
     }
@@ -1052,6 +1105,124 @@ void Madre::RevisarAgenda(int64_t ahora) {
         ESP_LOGI(TAG, "Recordatorio de las %s: %s", hhmm, a.texto.c_str());
         avisos_.push_back(a);
     }
+}
+
+// ----------------------------------------------------------------------------
+// Pastillero: el ESP32-C3 informa en http://<ip>:8080/api/state la última confirmación
+// con su botón ("lastAckTime" y "lastAckRow"). No hace falta cambiar su programa.
+// ----------------------------------------------------------------------------
+void Madre::ConsultarPastillero() {
+    std::string ip;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!aj_.past_conectar) return;
+        ip = aj_.past_ip;
+    }
+    // Sólo con el equipo en reposo, y sólo direcciones IP (lo que pide la página)
+    if (ip.empty() || ip.find_first_not_of("0123456789.") != std::string::npos) return;
+    if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle) return;
+
+    auto leer = [&ip](const char* ruta) {
+        std::string cuerpo;
+        auto* network = Board::GetInstance().GetNetwork();
+        if (network != nullptr) {
+            auto http = network->CreateHttp(4);
+            if (http) {
+                http->SetTimeout(3000);
+                if (auto abierto = http->Open("GET", "http://" + ip + ":8080" + ruta); abierto) {
+                    auto estado = http->GetStatusCode();
+                    if (estado && *estado == 200) cuerpo = http->ReadAll();
+                    http->Close();
+                }
+            }
+        }
+        return cuerpo;
+    };
+    const std::string cuerpo = leer("/api/state");
+    cJSON* raiz = cuerpo.empty() ? nullptr : cJSON_Parse(cuerpo.c_str());
+    const std::string cuando = Str(raiz, "lastAckTime");   // "29/11/2026 09:12:40"
+    const cJSON* fila = cJSON_GetObjectItemCaseSensitive(raiz, "lastAckRow");
+    const int franja = cJSON_IsNumber(fila) ? fila->valueint : -1;
+    const bool responde = cJSON_IsObject(raiz);
+    // Qué casillero tiene encendido: "led" activo, o ya confirmado en la franja actual
+    const bool encendido = Str(raiz, "mode") == "active";
+    const bool confirmado = Bool(raiz, "confirmedCurrent", false);
+    const cJSON* jd = cJSON_GetObjectItemCaseSensitive(raiz, "day");
+    const cJSON* jf = cJSON_GetObjectItemCaseSensitive(raiz, "row");
+    int dia_led = cJSON_IsNumber(jd) ? jd->valueint : -1;   // 0 lunes ... 6 domingo
+    int fila_led = cJSON_IsNumber(jf) ? jf->valueint : -1;  // 0 mañana, 1 tarde, 2 noche
+    cJSON_Delete(raiz);
+
+    // Los colores de cada franja cambian poco: se leen una vez y cada tanto
+    static int lecturas = 0;
+    if (responde && (past_colores_[0].empty() || ++lecturas >= 30)) {
+        lecturas = 0;
+        cJSON* conf = cJSON_Parse(leer("/api/config").c_str());
+        const cJSON* filas = cJSON_GetObjectItemCaseSensitive(conf, "rows");
+        for (int i = 0; i < 3; i++) {
+            std::string color = Str(cJSON_GetArrayItem(filas, i), "color");
+            if (color.size() == 6 && color.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos) {
+                past_colores_[i] = color;
+            }
+        }
+        cJSON_Delete(conf);
+    }
+
+    time_t t = time(nullptr);
+    struct tm tm;
+    localtime_r(&t, &tm);
+    char hhmm[8];
+    snprintf(hhmm, sizeof(hhmm), "%02d:%02d", tm.tm_hour, tm.tm_min);
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        past_estado_ = responde ? std::string("conectado (última consulta ") + hhmm + ")"
+                                : std::string("no responde (") + hhmm + ")";
+        if (confirmado && franja >= 0 && franja <= 2) {   // apagado porque ya confirmó
+            fila_led = franja;
+            dia_led = (tm.tm_wday + 6) % 7;
+        }
+        past_vista_ = "{\"conectado\":" + std::string(responde ? "true" : "false") +
+                      ",\"encendido\":" + (encendido ? "true" : "false") +
+                      ",\"confirmado\":" + (confirmado ? "true" : "false") +
+                      ",\"dia\":" + std::to_string(dia_led) + ",\"fila\":" + std::to_string(fila_led) +
+                      ",\"color\":\"" + (fila_led >= 0 && fila_led <= 2 ? past_colores_[fila_led] : std::string()) +
+                      "\"}";
+    }
+    if (!responde || franja < 0 || franja > 2) return;
+
+    // Sólo confirmaciones de hoy, y cada una una sola vez (también después de reiniciar)
+    int d = 0, m = 0, a = 0, h = 0, min = 0;
+    if (sscanf(cuando.c_str(), "%d/%d/%d %d:%d", &d, &m, &a, &h, &min) != 5) return;
+    if (d != tm.tm_mday || m != tm.tm_mon + 1 || a != tm.tm_year + 1900) return;
+    const int dia = a * 10000 + m * 100 + d;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        past_dia_[franja] = dia;
+    }
+    Settings visto("madre_past", true);
+    if (visto.GetString("ack") == cuando) return;
+    visto.SetString("ack", cuando);
+
+    static const char* const kNombres[] = {"mañana", "tarde", "noche"};
+    char hora_conf[8];
+    snprintf(hora_conf, sizeof(hora_conf), "%02d:%02d", h, min);
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (auto it = avisos_.begin(); it != avisos_.end();) {
+            if (it->remedio && it->franja == franja) {
+                for (auto& e : escuchados_) {
+                    if (e.creado_ms == it->creado_ms && e.texto == it->texto) e.estado = "confirmo";
+                }
+                it = avisos_.erase(it);
+                aviso_actual_.clear();
+            } else {
+                ++it;
+            }
+        }
+    }
+    Anotar(std::string("✅ ") + hora_conf + " remedios de la " + kNombres[franja] + ": confirmó en el pastillero");
+    TelegramBot::GetInstance().QueueMessage(std::string("✅ Mamá confirmó en el pastillero los remedios de la ") +
+                                            kNombres[franja] + " (" + hora_conf + ").");
 }
 
 int Madre::VecesAviso(const Aviso& a) const { return a.remedio ? aj_.remedios_avisos : 3; }
