@@ -125,6 +125,9 @@ private:
             ESP_LOGI(TAG, "TTP223: toque detectado en GPIO%d", TOUCH_BUTTON_GPIO);
             auto& app = Application::GetInstance();
             if (app.GetDeviceState() == kDeviceStateStarting) {
+                // Igual que BOOT: tocar durante el arranque abre la configuracion de WiFi
+                // (el BOOT queda dentro del gabinete).
+                EnterWifiConfigMode();
                 return;
             }
 #if CONFIG_MADRE_ENABLE
