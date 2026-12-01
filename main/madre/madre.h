@@ -16,6 +16,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <map>
 #include <vector>
 
 typedef struct httpd_req httpd_req_t;
@@ -69,6 +70,15 @@ public:
     // Devuelve vacío si el reloj todavía no está en hora.
     std::string FechaEnPalabras();
 
+    // Agrega una línea al diario del día (resumen de la noche).
+    void AnotarEvento(const std::string& linea) { Anotar(linea); }
+    // Partición NVS donde se guardan los datos ("madre", o "nvs" en tablas viejas).
+    const std::string& Particion() const { return particion_; }
+    // ¿Se manda por Telegram este tipo de aviso? (pestaña Ajustes, "Avisos por Telegram").
+    // Claves: inicio, pagina, remedios, recordatorios, recordatorio_ok, presion, equipos_voz,
+    // equipos_cambios, equipos_falla. Las emergencias se mandan siempre.
+    bool Avisa(const char* clave);
+
 private:
     Madre() = default;
 
@@ -81,7 +91,9 @@ private:
     std::string pastillero_ = "{}";
     std::string ajustes_ = "{}";
     std::string compras_ = "[]";
-    std::string presion_ = "[]";   // registro de presión arterial (lo carga la página)
+    std::string presion_ = "[]";
+    std::string equipos_ = "[]";   // equipos Tuya de la casa (CONFIG_MADRE_EQUIPOS)
+    std::string controles_ = "{}"; // Broadlink y aires por infrarrojo (CONFIG_MADRE_EQUIPOS)   // registro de presión arterial (lo carga la página)
     httpd_handle_t servidor_ = nullptr;
     std::function<std::string()> presencia_;
     std::function<int()> radar_;
@@ -113,6 +125,7 @@ private:
         bool remedios_activo = true;   // XiaoZhi avisa los remedios del pastillero
         int remedios_avisos = 3;     // veces que se le repite el aviso de los remedios
         int remedios_minutos = 10;   // minutos entre un aviso y el siguiente
+        std::map<std::string, bool> avisos;   // qué avisos se mandan por Telegram (falta = sí)
     };
     Ajustes aj_;
     void AplicarAjustes();

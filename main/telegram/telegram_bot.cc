@@ -502,7 +502,7 @@ void TelegramBot::PollLoop() {
     }
 
 #if CONFIG_TELEGRAM_NOTIFY_ON_BOOT
-    if (!default_chat_id_.empty()) {
+    if (!default_chat_id_.empty() && boot_notify_) {
         std::lock_guard<std::mutex> lock(data_mutex_);
         outbox_.push_back({default_chat_id_, "XiaoZhi está en línea."});
     }

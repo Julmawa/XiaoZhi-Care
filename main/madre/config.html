@@ -161,6 +161,9 @@
   .estado.ok { background: var(--verde-claro); color: var(--verde); }
   .estado.mal { background: var(--mal-f); color: var(--mal-t); }
   .estado.espera { background: var(--espera-f); color: var(--espera-t); }
+  .botones-eq { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .boton.chico { padding: 9px 16px; font-size: 15px; }
+  .prueba-eq { margin-top: 12px; font-size: 15px; word-break: break-word; }
   .tarjeta.pasado { opacity: .8; }
   .vacio { text-align: center; color: var(--suave); padding: 30px 10px; }
   .boton {
@@ -272,6 +275,7 @@
   <button data-tab="familia"><span class="ico">👨‍👩‍👧</span>Familia</button>
   <button data-tab="recordatorios"><span class="ico">⏰</span>Recordatorios</button>
   <button data-tab="pastillero"><span class="ico">💊</span>Pastillero</button>
+  <button data-tab="equipos" id="tabEquipos" style="display:none"><span class="ico">🔌</span>Equipos</button>
   <button data-tab="ajustes"><span class="ico">⚙️</span>Ajustes</button>
 </nav>
 
@@ -287,7 +291,8 @@
 
     <div class="tarjeta">
       <div class="grupo-tit"><span class="ico">❤️</span>Presión arterial</div>
-      <div class="sub">Anotá cada vez que se toma la presión. Se guarda solo, sin tocar "Guardar datos".</div>
+      <div class="sub">Anotá cada vez que se toma la presión. Se guarda solo, sin tocar "Guardar datos".
+        También se la puede dictar a XiaoZhi: <i>"me voy a tomar la presión"</i>.</div>
       <button class="boton agregar" style="margin-top:10px" onclick="editarPresion(-1)">＋ Anotar medición</button>
       <div id="listaPresion"></div>
     </div>
@@ -341,6 +346,42 @@
     <div id="panelRemedios"></div>
   </section>
 
+  <!-- ===================== EQUIPOS ===================== -->
+  <section class="seccion" id="sec-equipos">
+    <p class="intro">Térmicas y enchufes WiFi (Tuya / Smart Life) que XiaoZhi puede prender y apagar.
+      Primero se configuran en la app Smart Life. Mamá los maneja por voz
+      (<i>"prendé el aire"</i>, siempre le pregunta antes) y vos por Telegram con <b>/equipos</b>.</p>
+    <div id="listaEquipos"></div>
+    <button class="boton agregar" onclick="editarEquipo(-1)">＋ Agregar equipo</button>
+
+    <div class="grupo-tit grupo-rec"><span class="ico">🎛️</span>Con control remoto (Broadlink)</div>
+    <p class="intro">Un Broadlink hace de control remoto: XiaoZhi aprieta los botones del aire, la tele, el
+      ventilador o lo que sea que tenga control infrarrojo. Mamá: <i>"poné el aire del dormitorio a 24"</i>,
+      <i>"subí el volumen de la tele"</i> (siempre le pregunta antes).</p>
+    <div id="listaAires"></div>
+    <button class="boton agregar" onclick="editarAire(-1)">＋ Agregar dispositivo</button>
+    <div class="tarjeta">
+      <div class="grupo-tit"><span class="ico">📡</span>Broadlink</div>
+      <div id="listaRemotos"></div>
+      <div class="botones-eq">
+        <button class="boton sec chico" onclick="buscarRemotos()">📡 Buscar Broadlink en la red</button>
+        <button class="boton sec chico" onclick="buscarPorIp()">🔢 Agregar por IP</button>
+      </div>
+      <div id="resultadoRemotos" class="prueba-eq"></div>
+    </div>
+    <div class="tarjeta">
+      <div class="grupo-tit"><span class="ico">🔎</span>Buscar e importar</div>
+      <div class="sub">Para cada equipo hacen falta su <b>ID</b> y su <b>clave local</b>. Se sacan una sola vez
+        desde la PC con <b>python -m tinytuya wizard</b> (necesita una cuenta gratis en iot.tuya.com vinculada
+        a Smart Life). Ese programa deja un archivo <b>devices.json</b>: pegalo acá y se cargan todos.</div>
+      <div class="botones-eq">
+        <button class="boton sec chico" onclick="importarTinytuya()">📋 Pegar devices.json</button>
+        <button class="boton sec chico" onclick="buscarEquipos()">📡 Buscar en la red</button>
+      </div>
+      <div id="resultadoBusqueda" class="prueba-eq"></div>
+    </div>
+  </section>
+
   <!-- ===================== AJUSTES ===================== -->
   <section class="seccion" id="sec-ajustes">
     <p class="intro">Cómo se comporta el equipo. Después de cambiar algo, tocá <b>Guardar ajustes</b>.</p>
@@ -385,13 +426,69 @@ const AJUSTES_BASE = {
   mama: { nombre: "", apodo: "", cumple: "" },
   radios: [],
   volumen: 70,
+  avisos: { inicio: true, pagina: true, remedios: true, recordatorios: true, recordatorio_ok: true,
+            presion: true, equipos_voz: true, equipos_cambios: true, equipos_falla: true },
 };
-let datos = { familia: [], recordatorios: [], pastillero: { franjas: {} }, ajustes: {}, compras: [], presion: [] };
+
+// Avisos automáticos que XiaoZhi manda por Telegram (cada uno se puede apagar)
+const AVISOS = [
+  { grupo: "Equipo" },
+  { k: "inicio", t: "Se prendió el XiaoZhi (\"XiaoZhi está en línea\")" },
+  { k: "pagina", t: "Dirección de esta página al arrancar o cuando cambia" },
+  { espejo: "aRadarTg", t: "Cada cambio del radar (modo prueba)" },
+  { grupo: "Mamá" },
+  { espejo: "aBienestar", t: "No hay señales de mamá hace muchas horas / volvió a haber señales" },
+  { k: "remedios", t: "Confirmó los remedios en el pastillero" },
+  { k: "recordatorios", t: "No confirmó un recordatorio o no se lo pude decir", n: "además cada recordatorio tiene su casilla" },
+  { k: "recordatorio_ok", t: "Confirmó un recordatorio que le mandaste por Telegram" },
+  { k: "presion", t: "Me dictó su presión" },
+  { espejo: "aResumen", t: "Resumen del día", n: "la hora se elige más arriba" },
+  { grupo: "Equipos de la casa", equipos: true },
+  { k: "equipos_voz", t: "Prendió, apagó o cambió un equipo por voz", n: "si algo falla, avisa igual", equipos: true },
+  { k: "equipos_cambios", t: "Un equipo se prendió o apagó solo (desde la app, a mano o saltó la térmica)", equipos: true },
+  { k: "equipos_falla", t: "Un equipo dejó de responder o volvió a responder", equipos: true },
+];
+
+function htmlAvisos(a) {
+  return AVISOS.filter(x => !x.equipos || hayEquipos).map(x => {
+    if (x.grupo) return `<div class="sub" style="margin-top:14px"><b>${esc(x.grupo)}</b></div>`;
+    const id = x.k ? "av_" + x.k : "av_" + x.espejo;
+    const on = x.k ? a.avisos[x.k] !== false : null;
+    const nota = x.n ? ` <span class="opc">(${esc(x.n)})</span>` : "";
+    return `<label class="interruptor">${esc(x.t)}${nota}
+      <input type="checkbox" id="${id}" ${on ? "checked" : ""} ${x.espejo ? `data-espejo="${x.espejo}"` : ""}></label>`;
+  }).join("") + `
+    <div class="sub" style="margin-top:14px"><b>Siempre</b> (no se pueden apagar): pedidos de ayuda de mamá,
+      la lista de compras cuando ella pide mandártela y las respuestas a lo que vos pedís por Telegram.</div>`;
+}
+
+// Las casillas "espejo" son las mismas que están más arriba (radar, bienestar, resumen): se copian
+function enlazarEspejos() {
+  document.querySelectorAll("[data-espejo]").forEach(c => {
+    const otra = document.getElementById(c.dataset.espejo);
+    if (!otra) { c.closest("label").style.display = "none"; return; }
+    c.checked = otra.checked;
+    c.onchange = () => { otra.checked = c.checked; };
+    otra.addEventListener("change", () => { c.checked = otra.checked; });
+  });
+}
+let datos = { familia: [], recordatorios: [], pastillero: { franjas: {} }, ajustes: {}, compras: [], presion: [], equipos: [], controles: {} };
+let hayEquipos = false;     // el firmware tiene la pestaña Equipos
+let estadosEq = {};         // devId -> estado que informa el equipo
 let estadoEquipo = {};
 let modoDemo = false;
 let casilleroSel = null;
 
 const DEMO = {
+  controles: {
+    remotos: [{ nombre: "RM pro", ip: "192.168.0.47", mac: "aa:bb:cc:dd:ee:01", tipo: 10119 }],
+    aires: [{ id: "ademo1", nombre: "Aire del comedor", apodos: "", remoto: "aa:bb:cc:dd:ee:01", termica: "",
+              voz: true, confirmar: true, avisar: true,
+              botones: [{ id: "b1", que: "apagar" }, { id: "b2", que: "encender" },
+                        { id: "b3", que: "temp", modo: "frio", temp: 22 }, { id: "b4", que: "temp", modo: "frio", temp: 24 }] }],
+  },
+  equipos: [{ nombre: "Aire del dormitorio", apodos: "aire, aire acondicionado", devId: "bf0123456789abcdefgh",
+              clave: "", ip: "192.168.0.50", version: "3.4", dp: 1, voz: true, confirmar: true, avisar: true }],
   presion: [{ fecha: "2026-11-29", hora: "09:00", max: 130, min: 80, pulso: 72, nota: "" },
             { fecha: "2026-11-27", hora: "20:30", max: 145, min: 90, pulso: 0, nota: "Le dolía la cabeza" }],
   compras: [{ item: "harina", fecha: "25/11" }, { item: "yerba", fecha: "25/11" }],
@@ -437,17 +534,23 @@ async function cargar() {
     datos.ajustes = d.ajustes || {};
     datos.compras = d.compras || [];
     datos.presion = d.presion || [];
+    hayEquipos = Array.isArray(d.equipos);
+    datos.equipos = d.equipos || [];
+    datos.controles = d.controles || {};
     estadoEquipo = d.estado || {};
     mostrarEstado(estadoEquipo);
   } catch (e) {
     modoDemo = true;
     datos = JSON.parse(JSON.stringify(DEMO));
+    hayEquipos = true;
+    estadosEq = { bf0123456789abcdefgh: { conocido: true, encendido: false, responde: true, hace: 20, error: "" } };
     estadoEquipo = { hora: "mié 25/11 09:23", ip: "192.168.0.233", presencia: "quieta a 80 cm",
                      wifi: "WIFI JMW-2.4 (buena)", version: "2.5.1", pastillero: "sin configurar" };
     document.getElementById("avisoDemo").style.display = "block";
     document.getElementById("estadoEquipo").textContent = "Vista previa (sin conexión al equipo)";
   }
   normalizar();
+  document.getElementById("tabEquipos").style.display = hayEquipos ? "" : "none";
   dibujarTodo();
 }
 
@@ -463,6 +566,7 @@ function normalizar() {
   if (!Array.isArray(datos.recordatorios)) datos.recordatorios = [];
   if (!Array.isArray(datos.compras)) datos.compras = [];
   if (!Array.isArray(datos.presion)) datos.presion = [];
+  if (!Array.isArray(datos.equipos)) datos.equipos = [];
   if (!datos.pastillero || typeof datos.pastillero !== "object") datos.pastillero = {};
   if (!datos.pastillero.franjas || typeof datos.pastillero.franjas !== "object") datos.pastillero.franjas = {};
   for (const f of FRANJAS) {
@@ -571,12 +675,13 @@ document.querySelectorAll("nav button").forEach(b => b.addEventListener("click",
     s.classList.toggle("activa", s.id === "sec-" + b.dataset.tab));
   pestanaActiva = b.dataset.tab;
   if (pestanaActiva === "pastillero") consultarPastillero();
+  if (pestanaActiva === "equipos") { consultarEquipos(); consultarAires(); }
   document.getElementById("barraGuardar").classList.toggle("visible", pestanaActiva === "ajustes" || pestanaActiva === "usuaria");
   document.getElementById("botonGuardar").textContent = pestanaActiva === "usuaria" ? "Guardar datos" : "Guardar ajustes";
   window.scrollTo(0, 0);
 }));
 
-function dibujarTodo() { dibujarUsuaria(); dibujarPresion(); dibujarRemedios(); dibujarFamilia(); dibujarRecordatorios(); dibujarCompras(); dibujarPastillero(); dibujarAjustes(); }
+function dibujarTodo() { dibujarUsuaria(); dibujarPresion(); dibujarRemedios(); dibujarFamilia(); dibujarRecordatorios(); dibujarCompras(); dibujarPastillero(); dibujarEquipos(); dibujarAires(); dibujarAjustes(); }
 
 // ------------------------------------------------------------------
 // 1) Familia
@@ -1159,6 +1264,7 @@ function metros(puertas) { return (puertas * 0.75).toFixed(2).replace(".", ",") 
 function dibujarAjustes() {
   const a = datos.ajustes, e = estadoEquipo;
   setTimeout(() => {
+    enlazarEspejos();
     mostrarEjemploSaludo();
     const c = document.getElementById("aDecirFecha");
     if (c) c.onchange = mostrarEjemploSaludo;
@@ -1248,6 +1354,12 @@ function dibujarAjustes() {
     </div>
 
     <div class="tarjeta">
+      <div class="grupo-tit"><span class="ico">📲</span>Avisos por Telegram</div>
+      <div class="sub">Lo que XiaoZhi te manda solo. Destildá lo que no quieras recibir y tocá <b>Guardar ajustes</b>.</div>
+      ${htmlAvisos(a)}
+    </div>
+
+    <div class="tarjeta">
       <div class="grupo-tit"><span class="ico">💾</span>Copia de seguridad</div>
       <div class="sub">Guardá en el celular un archivo con todo (familia, recordatorios, pastillero y ajustes).
         Si algo falla, lo volvés a cargar con <b>Importar</b>.</div>
@@ -1309,7 +1421,622 @@ function guardarAjustes() {
   a.noticias = { activo: chk("aNotActivo"), enSaludo: chk("aNotSaludo"),
                  fuente: document.getElementById("aNotFuente").value, cantidad: num("aNotCant") };
   a.volumen = num("aVol");
+  a.avisos = {};
+  for (const x of AVISOS) {
+    const c = x.k && document.getElementById("av_" + x.k);
+    a.avisos[x.k] = c ? c.checked : (datos.ajustes.avisos || {})[x.k] !== false;
+  }
+  delete a.avisos.undefined;
   guardar("ajustes");
+}
+
+// ------------------------------------------------------------------
+// Equipos de la casa (Tuya / Smart Life)
+// ------------------------------------------------------------------
+const VERSIONES = ["3.3", "3.4", "3.5"];
+
+function dibujarEquipos() {
+  const cont = document.getElementById("listaEquipos");
+  if (datos.equipos.length === 0) {
+    cont.innerHTML = `<div class="tarjeta vacio">Todavía no hay equipos.<br>
+      Agregá uno o pegá el devices.json de tinytuya.</div>`;
+    return;
+  }
+  cont.innerHTML = datos.equipos.map((e, i) => {
+    const s = estadosEq[e.devId];
+    let est = '<span class="estado espera">Sin datos todavía</span>';
+    if (s && s.conocido && s.responde) {
+      est = s.encendido ? '<span class="estado ok">🟢 Prendido</span>' : '<span class="estado">⚫ Apagado</span>';
+    } else if (s && (s.conocido || s.error)) {
+      est = '<span class="estado mal">❔ No responde</span>';
+    }
+    return `
+    <div class="tarjeta"><div class="fila">
+      <div class="avatar">🔌</div>
+      <div class="cuerpo">
+        <div class="titulo">${esc(e.nombre)}</div>
+        ${e.apodos ? `<div class="sub">También: ${esc(e.apodos)}</div>` : ""}
+        <div class="dato sub">${esc(e.ip || "sin IP")} · versión ${esc(e.version)} ·
+          ${e.voz ? "🗣️ mamá lo maneja por voz" : "mamá no lo maneja por voz"}</div>
+        ${est}
+        ${s && s.error ? `<div class="dato sub">${esc(s.error)}</div>` : ""}
+        <div class="botones-eq">
+          <button class="boton chico" onclick="accionEquipo(${i}, 'prender')">Prender</button>
+          <button class="boton sec chico" onclick="accionEquipo(${i}, 'apagar')">Apagar</button>
+        </div>
+      </div>
+      <div class="acciones">
+        <button class="btn-ico" onclick="editarEquipo(${i})" title="Editar">✏️</button>
+      </div>
+    </div></div>`;
+  }).join("");
+}
+
+async function consultarEquipos() {
+  if (pestanaActiva !== "equipos" || document.hidden || modoDemo || !hayEquipos) return;
+  try {
+    const r = await fetch("/api/equipos-estado", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    estadosEq = {};
+    for (const s of await r.json()) estadosEq[s.devId] = s;
+  } catch (e) { return; }
+  dibujarEquipos();
+}
+setInterval(consultarEquipos, 10000);
+
+// Le pide algo al equipo a través del XiaoZhi. accion: estado, prender, apagar, detectar
+async function pedirEquipo(accion, equipo) {
+  if (modoDemo) return { ok: false, error: "vista previa, sin conexión al XiaoZhi" };
+  try {
+    const r = await fetch("/api/equipos-accion", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accion, equipo }),
+    });
+    if (!r.ok) throw new Error(r.status);
+    return await r.json();
+  } catch (e) {
+    return { ok: false, error: "no se pudo hablar con el XiaoZhi" };
+  }
+}
+
+async function accionEquipo(i, accion) {
+  const e = datos.equipos[i];
+  if (!confirm("¿" + (accion === "prender" ? "Prender" : "Apagar") + " " + e.nombre + "?")) return;
+  aviso("Enviando…");
+  const r = await pedirEquipo(accion, { devId: e.devId });
+  if (r.ok && r.tieneEstado) aviso("✓ " + e.nombre + " quedó " + (r.encendido ? "prendido" : "apagado"));
+  else aviso("⚠️ No se pudo: " + (r.error || "no cambió"));
+  consultarEquipos();
+}
+
+function editarEquipo(i, previo) {
+  const e = i >= 0 ? datos.equipos[i] : Object.assign({ nombre: "", apodos: "", devId: "", clave: "", ip: "",
+              version: "3.4", dp: 1, voz: true, confirmar: true, avisar: true }, previo || {});
+  const ver = v => `<option value="${v}" ${e.version === v ? "selected" : ""}>${v}</option>`;
+  abrirModal(`
+    <h2>${i >= 0 ? "Editar equipo" : "Nuevo equipo"}</h2>
+    <label>Nombre <span class="opc">(como lo va a decir mamá)</span></label>
+    <input type="text" id="eNombre" value="${esc(e.nombre)}" placeholder="Ej.: Aire del dormitorio">
+    <label>Otras formas de nombrarlo <span class="opc">(separadas por comas)</span></label>
+    <input type="text" id="eApodos" value="${esc(e.apodos)}" placeholder="Ej.: aire, aire acondicionado">
+    <label>ID del equipo</label>
+    <input type="text" id="eId" value="${esc(e.devId)}" placeholder="Ej.: bf12ab34cd56ef78gh90" autocomplete="off">
+    <label>Clave local <span class="opc">(16 caracteres, la da tinytuya)</span></label>
+    <input type="text" id="eClave" value="${esc(e.clave)}" autocomplete="off" spellcheck="false">
+    <label>IP <span class="opc">(conviene fijarla en el router)</span></label>
+    <input type="text" id="eIp" value="${esc(e.ip)}" placeholder="Ej.: 192.168.0.50" inputmode="decimal">
+    <label>Versión del protocolo</label>
+    <select id="eVersion">${VERSIONES.map(ver).join("")}</select>
+    <label>Número de dato del interruptor <span class="opc">(casi siempre 1)</span></label>
+    <input type="text" id="eDp" value="${+e.dp || 1}" inputmode="numeric" style="max-width:120px">
+    <label class="check"><input type="checkbox" id="eVoz" ${e.voz ? "checked" : ""}>
+      <span>Mamá lo puede prender y apagar por voz</span></label>
+    <label class="check"><input type="checkbox" id="eConfirmar" ${e.confirmar !== false ? "checked" : ""}>
+      <span>Por voz, preguntarle antes de hacerlo <span class="opc">(recomendado)</span></span></label>
+    <label class="check"><input type="checkbox" id="eAvisar" ${e.avisar !== false ? "checked" : ""}>
+      <span>Avisarme por Telegram cuando cambie o deje de responder</span></label>
+    <div class="botones-eq">
+      <button type="button" class="boton sec chico" onclick="probarEquipo(false)">🔌 Probar</button>
+      <button type="button" class="boton sec chico" onclick="probarEquipo(true)">🔍 Detectar versión</button>
+    </div>
+    <div id="ePrueba" class="prueba-eq"></div>
+    <div class="botones-modal">
+      ${i >= 0 ? `<button class="boton peligro" onclick="borrarEquipo(${i})">Borrar</button>` : ""}
+      <button class="boton sec" onclick="cerrarModal()">Cancelar</button>
+      <button class="boton" onclick="guardarEquipo(${i})">Guardar</button>
+    </div>`);
+}
+
+function leerEquipo() {
+  return {
+    nombre: val("eNombre"), apodos: val("eApodos"), devId: val("eId"), clave: document.getElementById("eClave").value,
+    ip: val("eIp"), version: document.getElementById("eVersion").value, dp: +document.getElementById("eDp").value || 1,
+    voz: document.getElementById("eVoz").checked, confirmar: document.getElementById("eConfirmar").checked,
+    avisar: document.getElementById("eAvisar").checked,
+  };
+}
+
+function errorEquipo(e) {
+  if (!/^[A-Za-z0-9]{6,40}$/.test(e.devId)) return "El ID tiene que ser letras y números (lo da tinytuya)";
+  if (e.clave.length !== 16) return "La clave local tiene que tener 16 caracteres";
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(e.ip)) return "Falta la IP (por ejemplo 192.168.0.50)";
+  if (e.dp < 1 || e.dp > 255) return "El número de dato va de 1 a 255";
+  return "";
+}
+
+async function probarEquipo(detectar) {
+  const e = leerEquipo();
+  const err = errorEquipo(e);
+  const caja = document.getElementById("ePrueba");
+  if (err) { caja.innerHTML = `<span class="estado mal">${esc(err)}</span>`; return; }
+  caja.innerHTML = `<span class="estado espera">${detectar ? "Probando las versiones 3.4, 3.5 y 3.3…" : "Preguntando…"}</span>`;
+  const r = await pedirEquipo(detectar ? "detectar" : "estado", e);
+  if (!r.ok) { caja.innerHTML = `<span class="estado mal">⚠️ ${esc(r.error || "no respondió")}</span>`; return; }
+  if (detectar && r.version) document.getElementById("eVersion").value = r.version;
+  caja.innerHTML = `<span class="estado ok">✓ Respondió${detectar && r.version ? " con la versión " + esc(r.version) : ""}${
+      r.tieneEstado ? ": está " + (r.encendido ? "prendido" : "apagado") : ""}</span>
+    <div class="dato sub">Datos que informa: ${esc(r.dps)}</div>
+    ${r.tieneEstado ? "" : `<div class="dato sub">No encontré el dato ${e.dp}. Fijate en la lista cuál es
+      verdadero o falso (true / false) y poné ese número.</div>`}`;
+}
+
+function guardarEquipo(i) {
+  const e = leerEquipo();
+  if (!e.nombre) { aviso("Falta el nombre"); return; }
+  const err = errorEquipo(e);
+  if (err) { aviso(err); return; }
+  if (datos.equipos.some((x, j) => j !== i && x.devId === e.devId)) { aviso("Ese ID ya está cargado"); return; }
+  if (i >= 0) datos.equipos[i] = e; else datos.equipos.push(e);
+  cerrarModal(); limpiarBusqueda(); dibujarEquipos(); guardar("equipos");
+}
+
+function borrarEquipo(i) {
+  if (!confirm("¿Borrar " + datos.equipos[i].nombre + "? XiaoZhi no lo va a poder manejar más.")) return;
+  datos.equipos.splice(i, 1);
+  cerrarModal(); limpiarBusqueda(); dibujarEquipos(); guardar("equipos");
+}
+
+function importarTinytuya() {
+  abrirModal(`
+    <h2>Pegar devices.json</h2>
+    <div class="sub">Abrí el archivo devices.json (o snapshot.json) que dejó <b>tinytuya wizard</b>,
+      copiá todo y pegalo acá. Los equipos que ya estén cargados sólo actualizan clave, IP y versión.</div>
+    <textarea id="tJson" style="min-height:180px;font-family:monospace;font-size:13px"></textarea>
+    <div class="botones-modal">
+      <button class="boton sec" onclick="cerrarModal()">Cancelar</button>
+      <button class="boton" onclick="aplicarTinytuya()">Importar</button>
+    </div>`);
+}
+
+// En devices.json cada equipo trae "mapping": qué es cada dato. El interruptor no siempre es el 1
+// (en las térmicas "Breaker" es el 16; el 1 es la energía consumida).
+function datoInterruptor(mapping) {
+  if (!mapping || typeof mapping !== "object") return 0;
+  for (const codigo of ["switch", "switch_1", "switch_on", "switch_led"]) {
+    for (const k in mapping) {
+      if (mapping[k] && mapping[k].code === codigo && mapping[k].type === "Boolean") return +k;
+    }
+  }
+  return 0;
+}
+
+function aplicarTinytuya() {
+  let lista;
+  try { lista = JSON.parse(document.getElementById("tJson").value); } catch (e) { aviso("Eso no es un JSON válido"); return; }
+  if (lista && !Array.isArray(lista)) lista = lista.devices || lista.result || [];
+  if (!Array.isArray(lista)) { aviso("No encontré equipos en lo que pegaste"); return; }
+  let nuevos = 0, actualizados = 0;
+  for (const d of lista) {
+    const id = d.id || d.gwId, clave = String(d.key || d.local_key || "");
+    if (!id || clave.length !== 16) continue;
+    let ver = String(d.version || d.ver || "");
+    if (!VERSIONES.includes(ver)) ver = "";
+    const dp = datoInterruptor(d.mapping);
+    const ya = datos.equipos.find(x => x.devId === id);
+    if (ya) {
+      ya.clave = clave;
+      if (dp) ya.dp = dp;
+      if (d.ip) ya.ip = d.ip;
+      if (ver) ya.version = ver;
+      actualizados++;
+    } else if (datos.equipos.length < 10) {
+      datos.equipos.push({ nombre: d.name || "Equipo " + id.slice(0, 6), apodos: "", devId: id, clave,
+                           ip: d.ip || "", version: ver || "3.4", dp: dp || 1, voz: false, confirmar: true, avisar: true });
+      nuevos++;
+    }
+  }
+  if (!nuevos && !actualizados) { aviso("No encontré equipos con ID y clave local"); return; }
+  cerrarModal(); limpiarBusqueda(); dibujarEquipos(); guardar("equipos");
+  setTimeout(() => aviso(`✓ ${nuevos} nuevos, ${actualizados} actualizados. Revisá cuáles maneja mamá por voz.`), 2600);
+}
+
+let encontradosEq = [];
+// La lista de la última búsqueda queda vieja cuando se agrega, cambia o borra un equipo
+function limpiarBusqueda() {
+  encontradosEq = [];
+  document.getElementById("resultadoBusqueda").innerHTML = "";
+}
+async function buscarEquipos() {
+  const caja = document.getElementById("resultadoBusqueda");
+  if (modoDemo) { caja.textContent = "Vista previa: sin conexión al XiaoZhi"; return; }
+  caja.innerHTML = '<span class="estado espera">Escuchando la red 6 segundos…</span>';
+  try {
+    const r = await fetch("/api/equipos-buscar", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    encontradosEq = await r.json();
+  } catch (e) { caja.innerHTML = '<span class="estado mal">No se pudo buscar</span>'; return; }
+  if (encontradosEq.length === 0) {
+    caja.innerHTML = "No apareció ningún equipo Tuya. ¿Están con corriente y en el mismo WiFi que el XiaoZhi?";
+    return;
+  }
+  // Si un equipo cargado cambió de IP (o de versión), se corrige solo
+  let cambios = false;
+  caja.innerHTML = encontradosEq.map((f, k) => {
+    const ya = datos.equipos.find(x => x.devId === f.devId);
+    if (ya && (ya.ip !== f.ip || (VERSIONES.includes(f.version) && ya.version !== f.version))) {
+      ya.ip = f.ip;
+      if (VERSIONES.includes(f.version)) ya.version = f.version;
+      cambios = true;
+    }
+    return `<div class="dato">${ya ? "✅ <b>" + esc(ya.nombre) + "</b>" : "🆕 " + esc(f.devId)} · ${esc(f.ip)}
+      · versión ${esc(f.version || "?")}
+      ${ya ? "" : `<button class="boton sec chico" onclick="agregarEncontrado(${k})">Agregar</button>`}</div>`;
+  }).join("");
+  if (cambios) { dibujarEquipos(); guardar("equipos"); }
+}
+
+function agregarEncontrado(k) {
+  const f = encontradosEq[k];
+  editarEquipo(-1, { devId: f.devId, ip: f.ip, version: VERSIONES.includes(f.version) ? f.version : "3.4" });
+}
+
+// ------------------------------------------------------------------
+// Aires por infrarrojo (Broadlink)
+// ------------------------------------------------------------------
+let estadosIr = {};          // id de aire -> {ultimo, hace, error}
+let libreIr = -1;            // bytes libres para guardar botones
+let remotosEncontrados = [];
+let aprenderCon = "";        // Broadlink elegido para aprender (se recuerda mientras la página está abierta)
+
+function controles() {
+  if (!datos.controles || typeof datos.controles !== "object") datos.controles = {};
+  if (!Array.isArray(datos.controles.remotos)) datos.controles.remotos = [];
+  if (!Array.isArray(datos.controles.aires)) datos.controles.aires = [];
+  return datos.controles;
+}
+
+const TIPOS_DISP = {
+  aire: { nombre: "Aire acondicionado", icono: "❄️", ej: "Aire del dormitorio" },
+  tv: { nombre: "Televisor", icono: "📺", ej: "La tele del comedor" },
+  ventilador: { nombre: "Ventilador", icono: "🌀", ej: "Ventilador de techo" },
+  otro: { nombre: "Otro", icono: "🎛️", ej: "Equipo de música" },
+};
+function tipoDe(a) { return TIPOS_DISP[a.tipo] ? a.tipo : "aire"; }
+
+function textoBoton(b) {
+  if (b.que === "apagar") return "Apagar";
+  if (b.que === "encender") return "Encender";
+  if (b.que === "otro") return b.nombre || "Botón";
+  return (b.modo === "calor" ? "🔥 Calor " : "❄️ Frío ") + b.temp + "°";
+}
+
+function ordenBotones(a) {
+  const peso = b => b.que === "apagar" ? 0 : b.que === "encender" ? 1 : b.que === "otro" ? 500 :
+                   (b.modo === "calor" ? 300 : 100) + b.temp;
+  a.botones.sort((x, y) => peso(x) - peso(y));
+}
+
+function dibujarAires() {
+  const c = controles();
+  const cont = document.getElementById("listaAires");
+  const rem = document.getElementById("listaRemotos");
+  rem.innerHTML = c.remotos.length === 0 ? '<div class="dato sub">Todavía no hay ningún Broadlink cargado.</div>' :
+    c.remotos.map((r, i) => `<div class="dato">📡 <b>${esc(r.nombre)}</b> · ${esc(r.ip)}
+      <button class="btn-ico" onclick="borrarRemoto(${i})" title="Quitar">🗑️</button></div>`).join("");
+  if (c.aires.length === 0) {
+    cont.innerHTML = `<div class="tarjeta vacio">Todavía no hay dispositivos con control remoto.</div>`;
+    return;
+  }
+  cont.innerHTML = c.aires.map((a, i) => {
+    const r = c.remotos.find(x => x.mac === a.remoto);
+    const t = datos.equipos.find(x => x.devId === a.termica);
+    const s = estadosIr[a.id];
+    let est = '<span class="estado espera">Todavía no le mandé nada</span>';
+    if (s && s.error) est = `<span class="estado mal">⚠️ La última orden falló</span>`;
+    else if (s && s.ultimo) est = `<span class="estado ${s.ultimo === "apagado" ? "" : "ok"}">Último: ${esc(s.ultimo)}</span>`;
+    return `
+    <div class="tarjeta"><div class="fila">
+      <div class="avatar">${TIPOS_DISP[tipoDe(a)].icono}</div>
+      <div class="cuerpo">
+        <div class="titulo">${esc(a.nombre)}</div>
+        ${a.apodos ? `<div class="sub">También: ${esc(a.apodos)}</div>` : ""}
+        <div class="dato sub">📡 ${r ? esc(r.nombre) : "sin Broadlink"}${t ? " · 🔌 térmica " + esc(t.nombre) : ""} ·
+          ${a.voz ? "🗣️ mamá lo maneja por voz" : "mamá no lo maneja por voz"}</div>
+        ${est}
+        ${s && s.error ? `<div class="dato sub">${esc(s.error)}</div>` : ""}
+        <div class="botones-eq">
+          ${a.botones.length === 0 ? '<span class="dato sub">Sin botones aprendidos: tocá ✏️ para aprenderlos.</span>' :
+            a.botones.map(b => `<button class="boton ${b.que === "apagar" ? "sec " : ""}chico"
+              onclick="probarBoton(${i}, '${esc(b.id)}')">${esc(textoBoton(b))}</button>`).join("")}
+        </div>
+      </div>
+      <div class="acciones">
+        <button class="btn-ico" onclick="editarAire(${i})" title="Editar">✏️</button>
+      </div>
+    </div></div>`;
+  }).join("");
+  if (libreIr >= 0) {
+    cont.innerHTML += `<div class="dato sub">Lugar libre para botones: ${Math.round(libreIr / 1024)} KB
+      (cada botón ocupa entre 0,5 y 1 KB).</div>`;
+  }
+}
+
+async function consultarAires() {
+  if (pestanaActiva !== "equipos" || document.hidden || modoDemo || !hayEquipos) return;
+  try {
+    const r = await fetch("/api/ir-estado", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    estadosIr = {};
+    for (const s of d.aires || []) estadosIr[s.id] = s;
+    libreIr = d.libre;
+  } catch (e) { return; }
+  dibujarAires();
+}
+setInterval(consultarAires, 10000);
+
+async function pedirIr(ruta, cuerpo) {
+  if (modoDemo) return { ok: false, error: "vista previa, sin conexión al XiaoZhi" };
+  try {
+    const r = await fetch(ruta, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo),
+    });
+    if (!r.ok) throw new Error(r.status);
+    return await r.json();
+  } catch (e) {
+    return { ok: false, error: "no se pudo hablar con el XiaoZhi" };
+  }
+}
+
+function remotoDe(a) {
+  const r = controles().remotos.find(x => x.mac === a.remoto);
+  return r ? { ip: r.ip, mac: r.mac, tipo: r.tipo } : null;
+}
+
+async function probarBoton(i, id) {
+  const a = controles().aires[i];
+  const b = a.botones.find(x => x.id === id);
+  const remoto = remotoDe(a);
+  if (!remoto) { aviso("Ese aire no tiene un Broadlink asignado"); return; }
+  if (!confirm("¿Mandar \"" + textoBoton(b) + "\" a " + a.nombre + "?")) return;
+  aviso("Enviando…");
+  const r = await pedirIr("/api/ir-enviar", { remoto, id });
+  aviso(r.ok ? "✓ Mandado: " + textoBoton(b) : "⚠️ No se pudo: " + (r.error || ""));
+}
+
+// ---- Broadlink
+async function buscarRemotos(ip) {
+  const caja = document.getElementById("resultadoRemotos");
+  if (modoDemo) { caja.textContent = "Vista previa: sin conexión al XiaoZhi"; return; }
+  caja.innerHTML = '<span class="estado espera">Buscando Broadlink 4 segundos…</span>';
+  try {
+    const r = await fetch("/api/ir-buscar" + (ip ? "?ip=" + encodeURIComponent(ip) : ""), { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    remotosEncontrados = await r.json();
+  } catch (e) { caja.innerHTML = '<span class="estado mal">No se pudo buscar</span>'; return; }
+  if (remotosEncontrados.length === 0) {
+    caja.innerHTML = ip ? "No contestó ningún Broadlink en " + esc(ip) + "."
+      : "No apareció ningún Broadlink. Si sabés su IP, probá <b>Agregar por IP</b> (algunos RM4 no contestan la búsqueda).";
+    return;
+  }
+  const c = controles();
+  let cambios = false;
+  caja.innerHTML = remotosEncontrados.map((f, k) => {
+    const ya = c.remotos.find(x => x.mac === f.mac);
+    if (ya && (ya.ip !== f.ip || ya.tipo !== f.tipo)) { ya.ip = f.ip; ya.tipo = f.tipo; cambios = true; }
+    return `<div class="dato">${ya ? "✅" : "🆕"} <b>${esc(f.modelo)}</b> “${esc(f.nombre)}” · ${esc(f.ip)}
+      ${f.bloqueado ? ' <span class="estado mal">bloqueado: desbloquealo en la app Broadlink</span>' :
+        ya ? "" : `<button class="boton sec chico" onclick="agregarRemoto(${k})">Agregar</button>`}</div>`;
+  }).join("");
+  if (cambios) { dibujarAires(); guardar("controles"); }
+}
+
+// Algunos RM4 no contestan la búsqueda general: se les pregunta directo a su IP
+function buscarPorIp() {
+  const ip = (prompt("IP del Broadlink (la ves en la app Broadlink o en el router), por ejemplo 192.168.0.67") || "").trim();
+  if (!ip) return;
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { aviso("Esa IP no es válida"); return; }
+  buscarRemotos(ip);
+}
+
+function agregarRemoto(k) {
+  const f = remotosEncontrados[k];
+  const nombre = prompt("¿Qué nombre le ponemos a este Broadlink?", f.modelo + (f.nombre ? " " + f.nombre : ""));
+  if (nombre === null) return;
+  controles().remotos.push({ nombre: nombre.trim() || f.modelo, ip: f.ip, mac: f.mac, tipo: f.tipo });
+  document.getElementById("resultadoRemotos").innerHTML = "";
+  dibujarAires(); guardar("controles");
+}
+
+function borrarRemoto(i) {
+  const c = controles();
+  const r = c.remotos[i];
+  const usan = c.aires.filter(a => a.remoto === r.mac).map(a => a.nombre);
+  if (usan.length) { aviso("Lo usa: " + usan.join(", ") + ". Cambiale el Broadlink primero."); return; }
+  if (!confirm("¿Quitar " + r.nombre + "?")) return;
+  c.remotos.splice(i, 1);
+  dibujarAires(); guardar("controles");
+}
+
+// ---- Aire
+function editarAire(i) {
+  const c = controles();
+  if (c.remotos.length === 0) { aviso("Primero buscá y agregá un Broadlink"); return; }
+  const a = i >= 0 ? c.aires[i] : { tipo: "aire", nombre: "", apodos: "", remoto: c.remotos[0].mac, termica: "",
+                                    voz: true, confirmar: true, avisar: true, botones: [] };
+  const tipo = tipoDe(a);
+  const opcTipo = Object.entries(TIPOS_DISP).map(([k, v]) =>
+    `<option value="${k}" ${tipo === k ? "selected" : ""}>${v.icono} ${v.nombre}</option>`).join("");
+  const opcRem = c.remotos.map(r => `<option value="${esc(r.mac)}" ${a.remoto === r.mac ? "selected" : ""}>${esc(r.nombre)}</option>`).join("");
+  const opcTer = '<option value="">Ninguna</option>' + datos.equipos.map(e =>
+    `<option value="${esc(e.devId)}" ${a.termica === e.devId ? "selected" : ""}>${esc(e.nombre)}</option>`).join("");
+  const botones = i < 0 ? `<div class="aviso" style="margin-top:12px">Guardá y después aprendé sus botones.</div>` : `
+    <label>Botones aprendidos</label>
+    ${a.botones.length === 0 ? '<div class="dato sub">Todavía ninguno.</div>' : a.botones.map(b => `
+      <div class="dato">✓ <b>${esc(textoBoton(b))}</b>
+        <button type="button" class="boton sec chico" onclick="aprenderBoton(${i}, '${esc(b.id)}')">Aprender de nuevo</button>
+        <button type="button" class="btn-ico" onclick="borrarBoton(${i}, '${esc(b.id)}')" title="Borrar">🗑️</button>
+      </div>`).join("")}
+    <div class="botones-eq">
+      ${a.botones.some(b => b.que === "apagar") ? "" : `<button type="button" class="boton sec chico" onclick="nuevoBoton(${i}, 'apagar')">＋ Apagar</button>`}
+      ${a.botones.some(b => b.que === "encender") ? "" : `<button type="button" class="boton sec chico" onclick="nuevoBoton(${i}, 'encender')">＋ Encender</button>`}
+      ${tipo === "aire" ? `<button type="button" class="boton sec chico" onclick="nuevoBoton(${i}, 'temp')">＋ Temperatura</button>` : ""}
+      <button type="button" class="boton sec chico" onclick="nuevoBoton(${i}, 'otro')">＋ Otro botón</button>
+    </div>
+    ${c.remotos.length > 1 ? `<label>Aprender con <span class="opc">(algunos Broadlink, como el RM Pro,
+      mandan pero no aprenden: aprendé con otro y lo manda el de arriba)</span></label>
+      <select id="aAprenderCon">${c.remotos.map(r => `<option value="${esc(r.mac)}"
+        ${(aprenderCon || a.remoto) === r.mac ? "selected" : ""}>${esc(r.nombre)}</option>`).join("")}</select>` : ""}
+    <div id="aAprender" class="prueba-eq"></div>`;
+  abrirModal(`
+    <h2>${i >= 0 ? "Editar dispositivo" : "Nuevo dispositivo con control remoto"}</h2>
+    <label>Qué es</label>
+    <select id="aTipo">${opcTipo}</select>
+    <label>Nombre <span class="opc">(como lo va a decir mamá)</span></label>
+    <input type="text" id="aNombre" value="${esc(a.nombre)}" placeholder="Ej.: ${esc(TIPOS_DISP[tipo].ej)}">
+    <label>Otras formas de nombrarlo <span class="opc">(separadas por comas)</span></label>
+    <input type="text" id="aApodos" value="${esc(a.apodos)}" placeholder="Ej.: aire de la pieza, cuarto">
+    <label>Broadlink que lo controla <span class="opc">(tiene que "verlo")</span></label>
+    <select id="aRemoto">${opcRem}</select>
+    <label>Térmica o enchufe que le da corriente <span class="opc">(si está cortado, XC lo prende antes)</span></label>
+    <select id="aTermica">${opcTer}</select>
+    <label class="check"><input type="checkbox" id="aVoz" ${a.voz ? "checked" : ""}>
+      <span>Mamá lo puede manejar por voz</span></label>
+    <label class="check"><input type="checkbox" id="aConfirmar" ${a.confirmar !== false ? "checked" : ""}>
+      <span>Por voz, preguntarle antes de hacerlo <span class="opc">(recomendado)</span></span></label>
+    <label class="check"><input type="checkbox" id="aAvisar" ${a.avisar !== false ? "checked" : ""}>
+      <span>Avisarme por Telegram lo que ella pida</span></label>
+    ${botones}
+    <div class="botones-modal">
+      ${i >= 0 ? `<button class="boton peligro" onclick="borrarAire(${i})">Borrar</button>` : ""}
+      <button class="boton sec" onclick="cerrarModal()">Cerrar</button>
+      <button class="boton" onclick="guardarAire(${i})">Guardar</button>
+    </div>`);
+}
+
+function leerAireForm(a) {
+  a.tipo = document.getElementById("aTipo").value;
+  a.nombre = val("aNombre");
+  a.apodos = val("aApodos");
+  a.remoto = document.getElementById("aRemoto").value;
+  a.termica = document.getElementById("aTermica").value;
+  a.voz = document.getElementById("aVoz").checked;
+  a.confirmar = document.getElementById("aConfirmar").checked;
+  a.avisar = document.getElementById("aAvisar").checked;
+}
+
+function guardarAire(i, seguir) {
+  const c = controles();
+  const a = i >= 0 ? c.aires[i] : { id: "a" + Math.random().toString(36).slice(2, 9), botones: [] };
+  leerAireForm(a);
+  if (!a.nombre) { aviso("Falta el nombre"); return false; }
+  if (i < 0) { c.aires.push(a); i = c.aires.length - 1; }
+  // La térmica asociada no se maneja aparte por voz (si no, "el aire" serían dos cosas)
+  const t = datos.equipos.find(x => x.devId === a.termica);
+  if (t && t.voz) {
+    t.voz = false;
+    guardar("equipos");
+    setTimeout(() => aviso("La térmica " + t.nombre + " ya no se maneja sola por voz: la maneja " + a.nombre), 2600);
+  }
+  guardar("controles");
+  dibujarAires(); dibujarEquipos();
+  if (seguir) return true;
+  if (a.botones.length === 0) editarAire(i); else cerrarModal();   // aire nuevo: seguir con los botones
+  return true;
+}
+
+const INSTRUCCIONES = {
+  apagar: "Con el control en la mano, apretá <b>APAGAR</b> (encendido/apagado) apuntando al Broadlink.",
+  encender: "Dejá el control como querés que arranque (por ejemplo frío 24°) y apretá <b>ENCENDER</b> apuntando al Broadlink.",
+};
+
+async function aprender(i, que, modo, temp, reemplaza, nombre) {
+  const c = controles();
+  if (!guardarAire(i, true)) return;
+  const a = c.aires[i];
+  const sel = document.getElementById("aAprenderCon");
+  if (sel) aprenderCon = sel.value;
+  const remoto = remotoDe({ remoto: (sel && sel.value) || a.remoto });
+  if (!remoto) { aviso("Elegí el Broadlink del aire"); return; }
+  const caja = document.getElementById("aAprender");
+  const instr = que === "otro"
+    ? `Apretá en el control el botón <b>${esc(nombre)}</b> apuntando al Broadlink.`
+    : que === "temp"
+    ? `En el control poné modo <b>${modo === "calor" ? "calor" : "frío"}</b> a ${modo === "calor" ? temp - 1 : temp + 1}° y apretá
+       <b>${modo === "calor" ? "SUBIR" : "BAJAR"}</b> una vez, apuntando al Broadlink (así manda ${temp}°).`
+    : INSTRUCCIONES[que];
+  caja.innerHTML = `<div class="aviso">📡 El Broadlink está escuchando (25 segundos). ${instr}
+    Acercá el control a menos de un metro.</div>`;
+  const r = await pedirIr("/api/ir-aprender", { remoto });
+  if (!r.ok) { caja.innerHTML = `<span class="estado mal">⚠️ ${esc(r.error || "no se aprendió")}</span>`; return; }
+  if (reemplaza) {
+    const b = a.botones.find(x => x.id === reemplaza);
+    b.id = r.id;
+    pedirIr("/api/ir-borrar", { ids: [reemplaza] });
+  } else {
+    a.botones.push(que === "temp" ? { id: r.id, que, modo, temp } :
+                   que === "otro" ? { id: r.id, que, nombre } : { id: r.id, que });
+    ordenBotones(a);
+  }
+  libreIr = r.libre;
+  await guardar("controles");
+  dibujarAires();
+  editarAire(i);
+  document.getElementById("aAprender").innerHTML =
+    `<span class="estado ok">✓ Aprendido. Probalo desde la tarjeta del aire.</span>`;
+}
+
+function nuevoBoton(i, que) {
+  if (que === "otro") {
+    const nombre = (prompt("¿Cómo se llama el botón? (como lo diría mamá: \"subir volumen\", \"canal 5\", \"velocidad\")") || "").trim();
+    if (!nombre) return;
+    if (controles().aires[i].botones.some(b => b.que === "otro" && b.nombre.toLowerCase() === nombre.toLowerCase())) {
+      aviso("Ese ya está: usá «Aprender de nuevo»"); return;
+    }
+    aprender(i, "otro", "", 0, null, nombre);
+    return;
+  }
+  if (que !== "temp") { aprender(i, que); return; }
+  const modo = confirm("¿Es para FRÍO? (Aceptar = frío, Cancelar = calor)") ? "frio" : "calor";
+  const t = parseInt(prompt("¿Qué temperatura? (16 a 30)", modo === "frio" ? "24" : "22"), 10);
+  if (!(t >= 16 && t <= 30)) { aviso("Temperatura entre 16 y 30"); return; }
+  if (controles().aires[i].botones.some(b => b.que === "temp" && b.modo === modo && b.temp === t)) {
+    aviso("Esa ya está: usá «Aprender de nuevo»"); return;
+  }
+  aprender(i, "temp", modo, t);
+}
+
+function aprenderBoton(i, id) {
+  const b = controles().aires[i].botones.find(x => x.id === id);
+  aprender(i, b.que, b.modo, b.temp, id, b.nombre);
+}
+
+function borrarBoton(i, id) {
+  const a = controles().aires[i];
+  const b = a.botones.find(x => x.id === id);
+  if (!confirm("¿Borrar el botón " + textoBoton(b) + "?")) return;
+  a.botones = a.botones.filter(x => x.id !== id);
+  pedirIr("/api/ir-borrar", { ids: [id] });
+  guardar("controles"); dibujarAires(); editarAire(i);
+}
+
+function borrarAire(i) {
+  const c = controles();
+  const a = c.aires[i];
+  if (!confirm("¿Borrar " + a.nombre + " y todos sus botones?")) return;
+  pedirIr("/api/ir-borrar", { ids: a.botones.map(b => b.id) });
+  c.aires.splice(i, 1);
+  cerrarModal(); dibujarAires(); guardar("controles");
 }
 
 // ------------------------------------------------------------------
@@ -1320,6 +2047,8 @@ function exportarCopia() {
     schema: "xiaozhi-madre-backup", version: 1, fecha: new Date().toISOString(),
     familia: datos.familia, recordatorios: datos.recordatorios,
     pastillero: datos.pastillero, ajustes: datos.ajustes, compras: datos.compras, presion: datos.presion,
+    equipos: hayEquipos ? datos.equipos : undefined,
+    controles: hayEquipos ? datos.controles : undefined,
   };
   const blob = new Blob([JSON.stringify(copia, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
@@ -1411,7 +2140,7 @@ function leerCopia(input) {
     if (c.schema === "xiaozhi-madre-backup") {
       nuevo = { familia: c.familia || [], recordatorios: c.recordatorios || [],
                 pastillero: c.pastillero || { franjas: {} }, ajustes: c.ajustes || {}, compras: c.compras || [],
-                presion: c.presion };
+                presion: c.presion, equipos: c.equipos, controles: c.controles };
     } else if (c.schema === "xiaozhi-care-backup") {
       nuevo = convertirCopiaVieja(c);
     } else {
@@ -1458,6 +2187,10 @@ async function aplicarImportacion() {
   datos.ajustes = n.ajustes;
   datos.compras = n.compras || [];
   if (Array.isArray(n.presion)) datos.presion = n.presion;   // copias viejas no la traen
+  const conEquipos = hayEquipos && Array.isArray(n.equipos);
+  if (conEquipos) datos.equipos = n.equipos;
+  const conControles = hayEquipos && n.controles && typeof n.controles === "object";
+  if (conControles) datos.controles = n.controles;
   delete n.repetidos;
   normalizar();
   cerrarModal();
@@ -1466,6 +2199,8 @@ async function aplicarImportacion() {
   for (const s of ["familia", "recordatorios", "pastillero", "ajustes", "compras", "presion"]) {
     await guardar(s);
   }
+  if (conEquipos) await guardar("equipos");
+  if (conControles) await guardar("controles");
   aviso("✓ Copia importada y guardada en el XiaoZhi");
 }
 

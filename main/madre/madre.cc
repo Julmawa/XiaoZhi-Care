@@ -31,6 +31,9 @@
 #include "settings.h"
 #include "mcp_server.h"
 #include "telegram_bot.h"
+#if CONFIG_MADRE_EQUIPOS
+#include "equipos.h"
+#endif
 
 #define TAG "Madre"
 
@@ -212,6 +215,9 @@ void Madre::Start() {
     RegistrarResumenTelegram();
     RegistrarEmergenciaTelegram();
     RegistrarAjustesTelegram();
+#if CONFIG_MADRE_EQUIPOS
+    Equipos::GetInstance().Start();
+#endif
     ultima_senal_ms_ = esp_timer_get_time() / 1000;
     // 12 KB: las noticias usan HTTPS (mbedtls) y necesitan bastante pila
     xTaskCreate(&Madre::TareaEntrada, "madre", 12288, this, 2, nullptr);
@@ -230,7 +236,7 @@ void Madre::Tarea() {
     }
     IniciarServidor();
     ESP_LOGI(TAG, "Página de configuración: http://%s", ip.c_str());
-    TelegramBot::GetInstance().QueueMessage("Página de configuración del XiaoZhi: http://" + ip);
+    if (Avisa("pagina")) TelegramBot::GetInstance().QueueMessage("Página de configuración del XiaoZhi: http://" + ip);
 
     bool aviso_hora = false;
     std::string ip_anterior = ip;
@@ -249,7 +255,8 @@ void Madre::Tarea() {
             std::string nueva = IpActual();
             if (!nueva.empty() && nueva != ip_anterior) {
                 ip_anterior = nueva;
-                TelegramBot::GetInstance().QueueMessage("Nueva dirección de la página del XiaoZhi: http://" + nueva);
+                if (Avisa("pagina"))
+                    TelegramBot::GetInstance().QueueMessage("Nueva dirección de la página del XiaoZhi: http://" + nueva);
             }
         }
 
@@ -315,6 +322,8 @@ void Madre::IniciarAlmacenamiento() {
     ajustes_ = Leer("ajustes", "{}");
     compras_ = Leer("compras", "[]");
     presion_ = Leer("presion", "[]");
+    equipos_ = Leer("equipos", "[]");
+    controles_ = Leer("controles", "{}");
     ESP_LOGI(TAG, "Datos cargados (%s): familia %u B, recordatorios %u B, pastillero %u B, ajustes %u B",
              particion_.c_str(), (unsigned)familia_.size(), (unsigned)recordatorios_.size(),
              (unsigned)pastillero_.size(), (unsigned)ajustes_.size());
@@ -359,6 +368,10 @@ std::string* Madre::Campo(const std::string& seccion, const char** clave_nvs, bo
     if (seccion == "ajustes")       { *clave_nvs = "ajustes";  *es_lista = false; return &ajustes_; }
     if (seccion == "compras")       { *clave_nvs = "compras";  *es_lista = true;  return &compras_; }
     if (seccion == "presion")       { *clave_nvs = "presion";  *es_lista = true;  return &presion_; }
+#if CONFIG_MADRE_EQUIPOS
+    if (seccion == "equipos")       { *clave_nvs = "equipos";  *es_lista = true;  return &equipos_; }
+    if (seccion == "controles")     { *clave_nvs = "controles"; *es_lista = false; return &controles_; }
+#endif
     return nullptr;
 }
 
@@ -408,7 +421,11 @@ void Madre::IniciarServidor() {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = 80;
     cfg.ctrl_port = 32790;          // distinto del que usa la configuración de WiFi
-    cfg.max_uri_handlers = 10;
+    cfg.max_uri_handlers = 24;
+    // lwIP tiene pocos sockets en total (CONFIG_LWIP_MAX_SOCKETS = 10): si la página se queda con
+    // muchas conexiones abiertas, Telegram, el servidor de XiaoZhi y los equipos se quedan sin.
+    // Con 3 alcanza (el servidor atiende de a un pedido) y las viejas se cierran solas (LRU).
+    cfg.max_open_sockets = 3;
     cfg.stack_size = 8192;
     cfg.lru_purge_enable = true;
 
@@ -437,7 +454,11 @@ void Madre::IniciarServidor() {
     httpd_register_uri_handler(servidor_, &pastillero);
 
     static const char* const kSecciones[] = {"/api/familia", "/api/recordatorios", "/api/pastillero",
-                                             "/api/ajustes", "/api/compras", "/api/presion"};
+                                             "/api/ajustes", "/api/compras", "/api/presion",
+#if CONFIG_MADRE_EQUIPOS
+                                             "/api/equipos", "/api/controles",
+#endif
+    };
     for (const char* uri : kSecciones) {
         httpd_uri_t g = {};
         g.uri = uri;
@@ -445,6 +466,9 @@ void Madre::IniciarServidor() {
         g.handler = &Madre::GuardarHandler;
         httpd_register_uri_handler(servidor_, &g);
     }
+#if CONFIG_MADRE_EQUIPOS
+    Equipos::GetInstance().RegistrarPaginas(servidor_);
+#endif
 }
 
 int Madre::PaginaHandler(httpd_req_t* req) {
@@ -476,6 +500,9 @@ int Madre::ConfigHandler(httpd_req_t* req) {
         json = "{\"familia\":" + m.familia_ + ",\"recordatorios\":" + m.recordatorios_ +
                ",\"pastillero\":" + m.pastillero_ + ",\"ajustes\":" + m.ajustes_ +
                ",\"compras\":" + m.compras_ + ",\"presion\":" + m.presion_;
+#if CONFIG_MADRE_EQUIPOS
+        json += ",\"equipos\":" + m.equipos_ + ",\"controles\":" + m.controles_;
+#endif
     }
     json += ",\"estado\":" + m.EstadoJson() + "}";
     httpd_resp_set_type(req, "application/json; charset=utf-8");
@@ -543,6 +570,12 @@ int Madre::GuardarHandler(httpd_req_t* req) {
         return httpd_resp_sendstr(req, "{\"ok\":false}");
     }
     return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+bool Madre::Avisa(const char* clave) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = aj_.avisos.find(clave);
+    return it == aj_.avisos.end() || it->second;
 }
 
 std::string Madre::EstadoJson() {
@@ -638,6 +671,10 @@ void Madre::AplicarAjustes() {
         std::string nombre = Str(m, "nombre");
         a.mama_apodo = nombre.substr(0, nombre.find(' '));
     }
+    const cJSON* av;
+    cJSON_ArrayForEach(av, cJSON_GetObjectItemCaseSensitive(raiz, "avisos")) {
+        if (av->string && cJSON_IsBool(av)) a.avisos[av->string] = cJSON_IsTrue(av);
+    }
     cJSON_Delete(raiz);
 
     if (a.saludo_horas_quieta < 1) a.saludo_horas_quieta = 1;
@@ -653,6 +690,7 @@ void Madre::AplicarAjustes() {
     if (radar_config_) {
         radar_config_(a.radar_puertas, a.radar_sin_nadie, a.radar_avisos);
     }
+    TelegramBot::GetInstance().SetBootNotify(Avisa("inicio"));
     auto* codec = Board::GetInstance().GetAudioCodec();
     if (codec && a.volumen >= 30 && a.volumen <= 100 && codec->output_volume() != a.volumen) {
         codec->SetOutputVolume(a.volumen);
@@ -1222,7 +1260,8 @@ void Madre::ConsultarPastillero() {
         }
     }
     Anotar(std::string("✅ ") + hora_conf + " remedios de la " + kNombres[franja] + ": confirmó en el pastillero");
-    TelegramBot::GetInstance().QueueMessage(std::string("✅ Mamá confirmó en el pastillero los remedios de la ") +
+    if (Avisa("remedios"))
+        TelegramBot::GetInstance().QueueMessage(std::string("✅ Mamá confirmó en el pastillero los remedios de la ") +
                                             kNombres[franja] + " (" + hora_conf + ").");
 }
 
@@ -1259,9 +1298,10 @@ void Madre::ProcesarAvisos(int64_t ahora) {
             if (a.intentos < VecesAviso(a) && ahora >= a.proximo_ms) decir.push_back(a.texto);
         }
     }
+    const bool avisar_recordatorios = Avisa("recordatorios");
     for (auto& m : para_telegram) {
         ESP_LOGW(TAG, "%s", m.c_str());
-        TelegramBot::GetInstance().QueueMessage(m);
+        if (avisar_recordatorios) TelegramBot::GetInstance().QueueMessage(m);
     }
     for (auto& m : para_diario) Anotar(m);
     if (decir.empty() || !PuedeHablar(ahora, false)) return;
@@ -1795,6 +1835,9 @@ std::string Madre::AnotarPresion(int maxima, int minima, int pulso) {
     std::string valores = std::to_string(maxima) + "/" + std::to_string(minima) +
                           (pulso ? ", pulso " + std::to_string(pulso) : "");
     Anotar(std::string("❤️ ") + hora + " presión " + valores);
+    if (Avisa("presion"))
+        TelegramBot::GetInstance().QueueMessage("❤️ Mamá se tomó la presión y me la dictó: " + valores +
+                                            ". Quedó anotada en la página.");
     return "Anotado: presión " + valores + ". Confirmale en una frase corta que quedó anotada. No opines "
            "sobre si los valores están bien o mal ni le des consejos médicos. Si dice que se siente mal, "
            "usá self.madre.emergency.";
@@ -2383,7 +2426,8 @@ void Madre::AplicarEstados() {
         }
     }
     cJSON_Delete(lista);
-    for (auto& m : para_julio) TelegramBot::GetInstance().QueueMessage(m);
+    if (Avisa("recordatorio_ok"))
+        for (auto& m : para_julio) TelegramBot::GetInstance().QueueMessage(m);
 }
 
 // Cómo llama mamá a quien manda por Telegram (el administrador): "Julio" -> "Marcelo"

@@ -66,6 +66,8 @@ public:
     // Encola un texto para enviarlo cuando el equipo esté libre (no bloquea).
     // Si chat_id está vacío va al administrador. Se puede llamar desde cualquier tarea.
     void QueueMessage(const std::string& text, const std::string& chat_id = "");
+    // Mandar "XiaoZhi está en línea." al arrancar (si CONFIG_TELEGRAM_NOTIFY_ON_BOOT).
+    void SetBootNotify(bool on) { boot_notify_ = on; }
 
     // Extensiones (por ejemplo, la lista de compras del equipo de mamá).
     // Comando extra del administrador: devuelve true si lo manejó y completa el texto de respuesta
@@ -95,6 +97,7 @@ public:
     std::string AdminName() { return ContactName(default_chat_id_); }
 
 private:
+    std::atomic<bool> boot_notify_{true};
     TelegramBot() = default;
 
     static void TaskEntry(void* arg);

@@ -1252,6 +1252,15 @@ endmenu
             pastillero y ajustes), reloj en hora argentina y herramientas para XiaoZhi.
             Usa una particion propia "madre" (partitions/v2/16m_madre.csv).
 
+    config MADRE_EQUIPOS
+        bool "Equipos de la casa (Tuya / Smart Life) por red local"
+        default n
+        depends on MADRE_ENABLE
+        help
+            Pestana "Equipos" en la pagina, /equipos en Telegram y herramientas de voz
+            para prender y apagar termicas y enchufes Tuya / Smart Life por la red WiFi
+            de la casa (protocolo local 3.3, 3.4 y 3.5, sin pasar por la nube).
+
     config TELEGRAM_NOTIFY_ON_BOOT
         bool "Send 'online' message when the device starts"
         default y
