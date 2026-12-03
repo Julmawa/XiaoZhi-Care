@@ -482,6 +482,7 @@ void TelegramBot::PollLoop() {
 
     wait_idle();
     SkipOldUpdates();
+    PublicarMenu();
 #if CONFIG_TELEGRAM_OTA
     ReportFirmwareAfterBoot();
 #endif
@@ -1395,6 +1396,11 @@ bool TelegramBot::HandleAdminCommand(const std::string& text) {
         }
     }
 
+    if (cmd == "/ayuda" || cmd == "/help" || cmd == "/comandos") {
+        SendToAdmin(TextoAyuda());
+        return true;
+    }
+
     if (cmd == "/vincular") {
         if (arg.empty()) {
             SendToAdmin("Usalo así: /vincular Ana\n(con el nombre que usa mamá para esa persona)");
@@ -1503,14 +1509,88 @@ bool TelegramBot::HandleAdminCommand(const std::string& text) {
                          "(ahí se cambia el nombre editando el archivo). Mirá /familia");
         return true;
     }
-    SendToAdmin("Comandos:\n/vincular Nombre - link de invitación para sumar a alguien\n"
-                "/invitaciones - ver invitaciones sin usar\n/anular - anular invitaciones sin usar\n"
-                "/familia - ver quiénes están\n/exportar - recibir familia.txt actualizado\n"
-                "/quitar Nombre - sacar a alguien\n"
-                "/nombre Nombre = Nuevo nombre - cómo lo llama el XiaoZhi\n"
-                + [this]() { std::string s; for (auto& a : ayuda_extra_) s += a + "\n"; return s; }() +
-                "También: si alguien le escribe al bot sin invitación, te llega un aviso para aprobarlo.");
+    SendToAdmin("No conozco " + cmd + ".\n\n" + TextoAyuda());
     return true;
+}
+
+namespace {
+// Comandos de la familia (los demás se registran con AddAdminCommand)
+const char* const kAyudaFamilia =
+    "/vincular Nombre - link de invitación para sumar a alguien\n"
+    "/familia - ver quiénes están\n"
+    "/nombre Nombre = Nuevo nombre - cómo lo llama el XiaoZhi\n"
+    "/quitar Nombre - sacar a alguien\n"
+    "/invitaciones - ver invitaciones sin usar\n"
+    "/anular - anular invitaciones sin usar\n"
+    "/exportar - recibir familia.txt actualizado";
+}  // namespace
+
+std::string TelegramBot::TextoAyuda() {
+    std::string s = "📖 Comandos del XiaoZhi\n\n👵 Mamá y el equipo:\n";
+    for (auto& a : ayuda_extra_) s += a + "\n";
+    s += "\n👨‍👩‍👧 Familia:\n";
+    s += kAyudaFamilia;
+    s += "\n\n💬 Además:\n"
+         "• Lo que le escribas o mandes en audio al bot le llega al XiaoZhi.\n"
+         "• Si alguien le escribe al bot sin invitación, te llega un aviso para aprobarlo.\n"
+         "• /ayuda muestra esta lista. También podés tocar \"/\" en el chat para ver el menú.";
+    return s;
+}
+
+// Publica el menú "/" de Telegram sólo en el chat del administrador (la familia no lo ve).
+// Se arma con las mismas líneas de la ayuda: "/comando ... - descripción".
+void TelegramBot::PublicarMenu() {
+    if (default_chat_id_.empty()) return;
+    std::string todo = "/ayuda - ver todos los comandos\n";
+    for (auto& a : ayuda_extra_) todo += a + "\n";
+    todo += kAyudaFamilia;
+
+    cJSON* lista = cJSON_CreateArray();
+    int cantidad = 0;
+    std::vector<std::string> vistos;
+    size_t ini = 0;
+    while (ini < todo.size() && cantidad < 100) {   // 100 es el máximo de Telegram
+        size_t fin = todo.find('\n', ini);
+        if (fin == std::string::npos) fin = todo.size();
+        std::string linea = todo.substr(ini, fin - ini);
+        ini = fin + 1;
+        if (linea.size() < 2 || linea[0] != '/') continue;
+        size_t k = 1;
+        while (k < linea.size() && ((linea[k] >= 'a' && linea[k] <= 'z') || (linea[k] >= '0' && linea[k] <= '9') ||
+                                    linea[k] == '_')) {
+            k++;
+        }
+        std::string comando = linea.substr(1, k - 1);
+        if (comando.empty() || comando.size() > 32) continue;
+        if (std::find(vistos.begin(), vistos.end(), comando) != vistos.end()) continue;
+        size_t guion = linea.find(" - ");
+        std::string desc = guion == std::string::npos ? linea.substr(1) : linea.substr(guion + 3);
+        if (desc.size() > 250) {
+            size_t corte = 250;
+            while (corte > 0 && (desc[corte] & 0xC0) == 0x80) corte--;   // no cortar una letra con tilde
+            desc.resize(corte);
+        }
+        if (desc.size() < 3) desc = comando;
+        vistos.push_back(comando);
+        cJSON* c = cJSON_CreateObject();
+        cJSON_AddStringToObject(c, "command", comando.c_str());
+        cJSON_AddStringToObject(c, "description", desc.c_str());
+        cJSON_AddItemToArray(lista, c);
+        cantidad++;
+    }
+    cJSON* root = cJSON_CreateObject();
+    cJSON_AddItemToObject(root, "commands", lista);
+    cJSON* scope = cJSON_AddObjectToObject(root, "scope");
+    cJSON_AddStringToObject(scope, "type", "chat");
+    cJSON_AddStringToObject(scope, "chat_id", default_chat_id_.c_str());
+    char* body = cJSON_PrintUnformatted(root);
+    std::string json_body = body ? body : "";
+    if (body) cJSON_free(body);
+    cJSON_Delete(root);
+
+    std::string response;
+    bool ok = ApiCall("setMyCommands", json_body, response) && response.find("\"ok\":true") != std::string::npos;
+    ESP_LOGI(TAG, "Menú de comandos de Telegram (%d): %s", cantidad, ok ? "OK" : "ERROR");
 }
 
 #if CONFIG_TELEGRAM_OTA

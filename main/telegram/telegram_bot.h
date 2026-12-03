@@ -126,6 +126,8 @@ private:
     void ApproveContact(const std::string& chat_id, std::string name);
     std::string FetchChatName(const std::string& chat_id);
     void SendToAdmin(const std::string& text);
+    std::string TextoAyuda();     // lista ordenada de comandos (/ayuda)
+    void PublicarMenu();          // menú "/" de Telegram en el chat del administrador
     std::string BotUsername();
     void SaveInvites();           // llamar con data_mutex_ tomado
     bool UseInvite(const std::string& code, const std::string& chat_id, const std::string& tg_name);
