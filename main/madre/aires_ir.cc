@@ -263,7 +263,9 @@ std::string Equipos::UsarBoton(const Aire& aire, const Boton& boton, bool confir
         return "Todavía NO hiciste nada. Preguntale primero, en una frase corta: \"" + pregunta +
                "\". Nombrá el equipo exactamente así (" + aire.nombre +
                "), aunque ella lo haya llamado distinto. Si dice que sí, volvé a llamar esta "
-               "herramienta igual pero con confirmed=true. Si dice que no o duda, no hagas nada.";
+               "herramienta igual pero con confirmed=true. Si dice que no o duda, no hagas nada. "
+               "Si en este mismo pedido ya le preguntaste y te dijo que sí, NO le preguntes de "
+               "nuevo: llamá ya con confirmed=true.";
     }
     auto espera = EncolarBoton(aire, boton, "voz");
     if (!espera)

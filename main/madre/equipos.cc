@@ -623,7 +623,8 @@ std::string Equipos::Cambiar(const std::string& dicho, bool prender, bool confir
                    reg->nombre +
                    "), aunque ella lo haya llamado distinto. Si dice que sí, volvé a llamar esta "
                    "herramienta igual pero con confirmed=true. Si dice que no o duda, no hagas "
-                   "nada.";
+                   "nada. Si en este mismo pedido ya le preguntaste y te dijo que sí, NO le "
+                   "preguntes de nuevo: llamá ya con confirmed=true.";
         }
     }
     auto espera = Encolar(*reg, prender ? kPrender : kApagar, "voz");
@@ -669,7 +670,8 @@ void Equipos::RegistrarHerramientas() {
         "aire', "
         "'apagá el aire'). 'device' = the device as she named it, in Spanish ('el aire'). 'on' = "
         "true to turn "
-        "it on, false to turn it off. ALWAYS call it first with confirmed=false: it will tell you "
+        "it on, false to turn it off. As soon as she asks, call it RIGHT AWAY with confirmed=false, "
+        "WITHOUT asking her anything before (she must be asked only once): it will tell you "
         "to ask her "
         "('¿Querés que prenda el aire?'). Call it again with confirmed=true ONLY after she clearly "
         "says yes. "
@@ -688,7 +690,8 @@ void Equipos::RegistrarHerramientas() {
         "el aire del dormitorio a 26'). 'device' = the air conditioner as she named it, in "
         "Spanish. "
         "'temperature' = degrees Celsius. 'mode' = 'frio' or 'calor' if she said it, empty if not. "
-        "ALWAYS call it first with confirmed=false: it will tell you what to ask her. Call it "
+        "As soon as she asks, call it RIGHT AWAY with confirmed=false, WITHOUT asking her anything "
+        "before (she must be asked only once): it will tell you what to ask her. Call it "
         "again "
         "with confirmed=true ONLY after she clearly says yes. Then follow the instructions it "
         "returns.",
@@ -708,8 +711,9 @@ void Equipos::RegistrarHerramientas() {
         "conditioner...), for anything other than just turning it on/off or setting the air "
         "conditioner temperature: 'subí el volumen de la tele', 'poné el canal 5', 'cambiá la "
         "velocidad del ventilador'. 'device' = the device as she named it, in Spanish. 'button' = "
-        "the button she wants, in Spanish ('subir volumen', 'canal 5'). ALWAYS call it first with "
-        "confirmed=false: it will tell you what to ask her. Call it again with confirmed=true ONLY "
+        "the button she wants, in Spanish ('subir volumen', 'canal 5'). As soon as she asks, call it "
+        "RIGHT AWAY with confirmed=false, WITHOUT asking her anything before (she must be asked "
+        "only once): it will tell you what to ask her. Call it again with confirmed=true ONLY "
         "after she clearly says yes. Then follow the instructions it returns.",
         PropertyList({Property("device", kPropertyTypeString),
                       Property("button", kPropertyTypeString),
