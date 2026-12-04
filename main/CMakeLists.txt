@@ -1123,7 +1123,7 @@ if(CONFIG_MADRE_ENABLE)
     list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_http_server esp_wifi)
     if(CONFIG_MADRE_EQUIPOS)
         list(APPEND SOURCES "madre/equipos.cc" "madre/tuya_local.cc" "madre/aires_ir.cc"
-                            "madre/broadlink_local.cc")
+                            "madre/broadlink_local.cc" "madre/sensores_nube.cc")
     endif()
 endif()
 # <<< madre

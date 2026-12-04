@@ -48,6 +48,11 @@ public:
     // La placa avisa cada vez que se toca el botón (confirma recordatorios y cuenta como señal de vida).
     void NotificarBoton();
 
+    // Estado actual del radar de la pieza: 0 = sin datos, 1 = nadie, 2 = en movimiento, 3 = quieta.
+    int EstadoRadar() const { return estado_radar_; }
+    // Un sensor de la casa (por ejemplo el del comedor) vio movimiento: cuenta como señal de vida.
+    void MovimientoEnCasa();
+
     // Tono de las notificaciones (campana, main/madre/campana.ogg)
     static std::string_view SonidoCampana();
 
@@ -76,7 +81,7 @@ public:
     const std::string& Particion() const { return particion_; }
     // ¿Se manda por Telegram este tipo de aviso? (pestaña Ajustes, "Avisos por Telegram").
     // Claves: inicio, pagina, remedios, recordatorios, recordatorio_ok, presion, equipos_voz,
-    // equipos_cambios, equipos_falla. Las emergencias se mandan siempre.
+    // equipos_cambios, equipos_falla, sensores. Las emergencias se mandan siempre.
     bool Avisa(const char* clave);
 
 private:
@@ -93,6 +98,7 @@ private:
     std::string compras_ = "[]";
     std::string presion_ = "[]";
     std::string equipos_ = "[]";   // equipos Tuya de la casa (CONFIG_MADRE_EQUIPOS)
+    std::string sensores_ = "{}";  // sensores de movimiento por la nube de Tuya (CONFIG_MADRE_EQUIPOS)
     std::string controles_ = "{}"; // Broadlink y aires por infrarrojo (CONFIG_MADRE_EQUIPOS)   // registro de presión arterial (lo carga la página)
     httpd_handle_t servidor_ = nullptr;
     std::function<std::string()> presencia_;
@@ -166,7 +172,7 @@ private:
     void ConfirmarAvisos(const char* como);
 
     // ---- Presencia, saludo y bienestar
-    int estado_radar_ = 0;
+    std::atomic<int> estado_radar_{0};     // se lee desde otras tareas (sensores)
     int64_t ultimo_movimiento_ms_ = 0;
     int64_t mov_inicio_ms_ = 0;            // comienzo del movimiento actual
     int64_t sueno_ms_ = 0;                 // tiempo acumulado quieta (los movimientos cortos no lo cortan)

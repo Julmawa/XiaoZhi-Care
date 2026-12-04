@@ -215,7 +215,7 @@
   .modal h2 { margin: 0 0 12px; font-size: 21px; }
   label { display: block; font-weight: 600; font-size: 15px; margin: 12px 0 4px; }
   label .opc { font-weight: 400; color: var(--suave); }
-  input[type=text], input[type=tel], input[type=time], input[type=date], textarea, select {
+  input[type=text], input[type=tel], input[type=time], input[type=date], input[type=password], textarea, select {
     width: 100%; font: inherit; padding: 12px; border-radius: 10px;
     border: 1px solid var(--borde); background: var(--campo); color: var(--texto);
   }
@@ -354,6 +354,18 @@
     <div id="listaEquipos"></div>
     <button class="boton agregar" onclick="editarEquipo(-1)">＋ Agregar equipo</button>
 
+    <div class="grupo-tit grupo-rec"><span class="ico">🚶</span>Sensores de movimiento</div>
+    <p class="intro">Sensores a pila de Smart Life (por ejemplo el del comedor). Duermen casi siempre, así que
+      XiaoZhi los lee <b>desde la nube de Tuya</b> cada tanto. Cada movimiento cuenta como señal de vida de mamá
+      y, en el horario que elijas, te avisa por Telegram si ella no está en la pieza (según el radar).
+      Por Telegram: <b>/sensores</b>.</p>
+    <div id="listaSensores"></div>
+    <div class="botones-eq">
+      <button class="boton sec chico" onclick="editarNube()">☁️ Nube y avisos</button>
+      <button class="boton sec chico" onclick="buscarSensores()">🔎 Buscar sensores en la nube</button>
+    </div>
+    <div id="resultadoSensores" class="prueba-eq"></div>
+
     <div class="grupo-tit grupo-rec"><span class="ico">🎛️</span>Con control remoto (Broadlink)</div>
     <p class="intro">Un Broadlink hace de control remoto: XiaoZhi aprieta los botones del aire, la tele, el
       ventilador o lo que sea que tenga control infrarrojo. Mamá: <i>"poné el aire del dormitorio a 24"</i>,
@@ -427,7 +439,7 @@ const AJUSTES_BASE = {
   radios: [],
   volumen: 70,
   avisos: { inicio: true, pagina: true, remedios: true, recordatorios: true, recordatorio_ok: true,
-            presion: true, equipos_voz: true, equipos_cambios: true, equipos_falla: true },
+            presion: true, equipos_voz: true, equipos_cambios: true, equipos_falla: true, sensores: true },
 };
 
 // Avisos automáticos que XiaoZhi manda por Telegram (cada uno se puede apagar)
@@ -446,7 +458,8 @@ const AVISOS = [
   { grupo: "Equipos de la casa", equipos: true },
   { k: "equipos_voz", t: "Prendió, apagó o cambió un equipo por voz", n: "si algo falla, avisa igual", equipos: true },
   { k: "equipos_cambios", t: "Un equipo se prendió o apagó solo (desde la app, a mano o saltó la térmica)", equipos: true },
-  { k: "equipos_falla", t: "Un equipo dejó de responder o volvió a responder", equipos: true },
+  { k: "equipos_falla", t: "Un equipo o los sensores dejaron de responder o volvieron a responder", equipos: true },
+  { k: "sensores", t: "Un sensor de movimiento vio a alguien (según el horario y el radar)", n: "se configura en la pestaña Equipos", equipos: true },
 ];
 
 function htmlAvisos(a) {
@@ -472,7 +485,7 @@ function enlazarEspejos() {
     otra.addEventListener("change", () => { c.checked = otra.checked; });
   });
 }
-let datos = { familia: [], recordatorios: [], pastillero: { franjas: {} }, ajustes: {}, compras: [], presion: [], equipos: [], controles: {} };
+let datos = { familia: [], recordatorios: [], pastillero: { franjas: {} }, ajustes: {}, compras: [], presion: [], equipos: [], controles: {}, sensores: {} };
 let hayEquipos = false;     // el firmware tiene la pestaña Equipos
 let estadosEq = {};         // devId -> estado que informa el equipo
 let estadoEquipo = {};
@@ -537,6 +550,7 @@ async function cargar() {
     hayEquipos = Array.isArray(d.equipos);
     datos.equipos = d.equipos || [];
     datos.controles = d.controles || {};
+    datos.sensores = d.sensores || {};
     estadoEquipo = d.estado || {};
     mostrarEstado(estadoEquipo);
   } catch (e) {
@@ -675,13 +689,13 @@ document.querySelectorAll("nav button").forEach(b => b.addEventListener("click",
     s.classList.toggle("activa", s.id === "sec-" + b.dataset.tab));
   pestanaActiva = b.dataset.tab;
   if (pestanaActiva === "pastillero") consultarPastillero();
-  if (pestanaActiva === "equipos") { consultarEquipos(); consultarAires(); }
+  if (pestanaActiva === "equipos") { consultarEquipos(); consultarAires(); consultarSensores(); }
   document.getElementById("barraGuardar").classList.toggle("visible", pestanaActiva === "ajustes" || pestanaActiva === "usuaria");
   document.getElementById("botonGuardar").textContent = pestanaActiva === "usuaria" ? "Guardar datos" : "Guardar ajustes";
   window.scrollTo(0, 0);
 }));
 
-function dibujarTodo() { dibujarUsuaria(); dibujarPresion(); dibujarRemedios(); dibujarFamilia(); dibujarRecordatorios(); dibujarCompras(); dibujarPastillero(); dibujarEquipos(); dibujarAires(); dibujarAjustes(); }
+function dibujarTodo() { dibujarUsuaria(); dibujarPresion(); dibujarRemedios(); dibujarFamilia(); dibujarRecordatorios(); dibujarCompras(); dibujarPastillero(); dibujarEquipos(); dibujarSensores(); dibujarAires(); dibujarAjustes(); }
 
 // ------------------------------------------------------------------
 // 1) Familia
@@ -1596,6 +1610,194 @@ function borrarEquipo(i) {
   cerrarModal(); limpiarBusqueda(); dibujarEquipos(); guardar("equipos");
 }
 
+// ------------------------------------------------------------------
+// Sensores de movimiento (nube de Tuya)
+// ------------------------------------------------------------------
+const REGIONES = [["us", "América (Western America)"], ["us-e", "América (Eastern America)"],
+                  ["eu", "Europa (Central Europe)"], ["eu-w", "Europa (Western Europe)"],
+                  ["in", "India"], ["sg", "Singapur"], ["cn", "China"]];
+const AVISAR_SENSOR = [["fuera", "Si mamá no está en la pieza"], ["siempre", "Siempre (en el horario)"],
+                       ["nunca", "Nunca (sólo señal de vida)"]];
+let estadoSens = {};
+
+function sensores() {
+  const s = datos.sensores;
+  if (!s || typeof s !== "object" || Array.isArray(s)) datos.sensores = {};
+  const d = datos.sensores;
+  if (!d.nube || typeof d.nube !== "object") d.nube = { id: "", secreto: "", region: "us" };
+  if (!Array.isArray(d.lista)) d.lista = [];
+  if (d.cada === undefined) d.cada = 90;
+  if (d.desde === undefined) d.desde = "22:00";
+  if (d.hasta === undefined) d.hasta = "08:00";
+  if (d.minutos === undefined) d.minutos = 15;
+  if (d.sinRadar === undefined) d.sinRadar = true;
+  return d;
+}
+
+function dibujarSensores() {
+  const d = sensores();
+  const cont = document.getElementById("listaSensores");
+  const err = estadoSens.error ? `<div class="dato sub"><span class="estado mal">⚠️ ${esc(estadoSens.error)}</span></div>` : "";
+  if (!d.nube.id || !d.nube.secreto) {
+    cont.innerHTML = `<div class="tarjeta vacio">Falta cargar el Access ID y el Access Secret del proyecto de
+      iot.tuya.com (los mismos de tinytuya). Tocá <b>☁️ Nube y avisos</b>.</div>`;
+    return;
+  }
+  const horario = d.desde === d.hasta ? "todo el día" : `de ${esc(d.desde)} a ${esc(d.hasta)}`;
+  const radar = ["el radar no tiene datos", "el radar no ve a nadie", "el radar la ve", "el radar la ve"][estadoSens.radar || 0];
+  let html = `<div class="tarjeta"><div class="sub">Avisos ${horario} · mínimo ${+d.minutos} min entre avisos ·
+    lee la nube cada ${+d.cada} s · ahora ${radar}${estadoSens.horas !== undefined ?
+    ` · ${+estadoSens.llamadas} pedidos a la nube en ${+estadoSens.horas} h` : ""}</div>${err}</div>`;
+  if (d.lista.length === 0) {
+    html += `<div class="tarjeta vacio">Todavía no hay sensores. Tocá <b>🔎 Buscar sensores en la nube</b>
+      (primero guardá el Access ID y el Secret).</div>`;
+  }
+  html += d.lista.map((s, i) => {
+    const e = (estadoSens.sensores || {})[s.devId] || {};
+    const modo = (AVISAR_SENSOR.find(x => x[0] === s.avisar) || AVISAR_SENSOR[0])[1];
+    return `
+    <div class="tarjeta"><div class="fila">
+      <div class="avatar">🚶</div>
+      <div class="cuerpo">
+        <div class="titulo">${esc(s.nombre)}</div>
+        <div class="dato sub">Avisar: ${esc(modo)}${e.bateria ? " · " + esc(e.bateria) : ""}</div>
+        ${e.ultimo ? `<span class="estado ok">Último movimiento: ${esc(e.ultimo)}</span>`
+                   : '<span class="estado espera">Sin movimientos todavía</span>'}
+        ${e.error ? `<div class="dato sub">${esc(e.error)}</div>` : ""}
+      </div>
+      <div class="acciones">
+        <button class="btn-ico" onclick="editarSensor(${i})" title="Editar">✏️</button>
+      </div>
+    </div></div>`;
+  }).join("");
+  cont.innerHTML = html;
+}
+
+async function consultarSensores() {
+  if (pestanaActiva !== "equipos" || document.hidden || modoDemo || !hayEquipos) return;
+  try {
+    const r = await fetch("/api/sensores-estado", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    estadoSens = await r.json();
+  } catch (e) { return; }
+  dibujarSensores();
+}
+setInterval(consultarSensores, 15000);
+
+function editarNube() {
+  const d = sensores();
+  const opc = (lista, v) => lista.map(x => `<option value="${x[0]}" ${x[0] === v ? "selected" : ""}>${esc(x[1])}</option>`).join("");
+  abrirModal(`
+    <h2>Nube de Tuya y avisos</h2>
+    <div class="sub">Datos del proyecto de <b>iot.tuya.com</b> (Cloud → Development → tu proyecto → Overview).
+      Son los mismos que pide tinytuya. El plan gratis hay que renovarlo cada tanto: si vence, XiaoZhi te avisa.</div>
+    <label>Access ID / Client ID</label>
+    <input type="text" id="nId" value="${esc(d.nube.id)}" autocomplete="off" spellcheck="false">
+    <label>Access Secret / Client Secret</label>
+    <input type="password" id="nSecreto" value="${esc(d.nube.secreto)}" autocomplete="off" spellcheck="false">
+    <label>Centro de datos</label>
+    <select id="nRegion">${opc(REGIONES, d.nube.region || "us")}</select>
+    <label>Avisar por Telegram desde <span class="opc">(si las dos horas son iguales: todo el día)</span></label>
+    <div class="botones-eq">
+      <input type="time" id="nDesde" value="${esc(d.desde)}" style="max-width:140px">
+      <span class="sub">hasta</span>
+      <input type="time" id="nHasta" value="${esc(d.hasta)}" style="max-width:140px">
+    </div>
+    <label>Minutos mínimos entre avisos del mismo sensor</label>
+    <input type="text" id="nMinutos" value="${+d.minutos}" inputmode="numeric" style="max-width:120px">
+    <label>Cada cuántos segundos leer la nube <span class="opc">(90 recomendado; menos gasta más del plan gratis)</span></label>
+    <input type="text" id="nCada" value="${+d.cada}" inputmode="numeric" style="max-width:120px">
+    <label class="check"><input type="checkbox" id="nSinRadar" ${d.sinRadar !== false ? "checked" : ""}>
+      <span>Avisar aunque el radar de la pieza no tenga datos (apagado o desconectado)</span></label>
+    <div class="botones-modal">
+      <button class="boton sec" onclick="cerrarModal()">Cancelar</button>
+      <button class="boton" onclick="guardarNube()">Guardar</button>
+    </div>`);
+}
+
+function guardarNube() {
+  const d = sensores();
+  const minutos = parseInt(val("nMinutos"), 10), cada = parseInt(val("nCada"), 10);
+  if (!(minutos >= 0 && minutos <= 1440)) { aviso("Minutos entre 0 y 1440"); return; }
+  if (!(cada >= 30 && cada <= 3600)) { aviso("Segundos entre 30 y 3600"); return; }
+  if (!val("nDesde") || !val("nHasta")) { aviso("Faltan las horas"); return; }
+  d.nube = { id: val("nId"), secreto: document.getElementById("nSecreto").value.trim(),
+             region: document.getElementById("nRegion").value };
+  d.desde = val("nDesde"); d.hasta = val("nHasta");
+  d.minutos = minutos; d.cada = cada;
+  d.sinRadar = document.getElementById("nSinRadar").checked;
+  cerrarModal(); dibujarSensores(); guardar("sensores");
+}
+
+function editarSensor(i, previo) {
+  const d = sensores();
+  const s = i >= 0 ? d.lista[i] : Object.assign({ nombre: "", devId: "", avisar: "fuera" }, previo || {});
+  abrirModal(`
+    <h2>${i >= 0 ? "Editar sensor" : "Nuevo sensor"}</h2>
+    <label>Nombre <span class="opc">(así aparece en los avisos)</span></label>
+    <input type="text" id="sNombre" value="${esc(s.nombre)}" placeholder="Ej.: el comedor">
+    <label>ID del sensor</label>
+    <input type="text" id="sId" value="${esc(s.devId)}" autocomplete="off" spellcheck="false">
+    <label>Avisarme por Telegram</label>
+    <select id="sAvisar">${AVISAR_SENSOR.map(x =>
+      `<option value="${x[0]}" ${x[0] === s.avisar ? "selected" : ""}>${esc(x[1])}</option>`).join("")}</select>
+    <div class="botones-modal">
+      ${i >= 0 ? `<button class="boton peligro" onclick="borrarSensor(${i})">Borrar</button>` : ""}
+      <button class="boton sec" onclick="cerrarModal()">Cancelar</button>
+      <button class="boton" onclick="guardarSensor(${i})">Guardar</button>
+    </div>`);
+}
+
+function guardarSensor(i) {
+  const d = sensores();
+  const s = { nombre: val("sNombre"), devId: val("sId"), avisar: document.getElementById("sAvisar").value };
+  if (!s.nombre) { aviso("Falta el nombre"); return; }
+  if (!/^[A-Za-z0-9]{6,40}$/.test(s.devId)) { aviso("El ID tiene que ser letras y números"); return; }
+  if (d.lista.some((x, j) => j !== i && x.devId === s.devId)) { aviso("Ese sensor ya está cargado"); return; }
+  if (i < 0 && d.lista.length >= 6) { aviso("Hasta 6 sensores"); return; }
+  if (i >= 0) d.lista[i] = s; else d.lista.push(s);
+  cerrarModal(); document.getElementById("resultadoSensores").innerHTML = "";
+  dibujarSensores(); guardar("sensores");
+}
+
+function borrarSensor(i) {
+  const d = sensores();
+  if (!confirm("¿Borrar " + d.lista[i].nombre + "?")) return;
+  d.lista.splice(i, 1);
+  cerrarModal(); dibujarSensores(); guardar("sensores");
+}
+
+let sensoresNube = [];
+async function buscarSensores() {
+  const caja = document.getElementById("resultadoSensores");
+  if (modoDemo) { caja.innerHTML = '<span class="estado mal">Vista previa: sin conexión al XiaoZhi</span>'; return; }
+  caja.innerHTML = '<span class="estado espera">Preguntándole a la nube de Tuya…</span>';
+  let r;
+  try {
+    const resp = await fetch("/api/sensores-buscar", { cache: "no-store" });
+    if (!resp.ok) throw new Error(resp.status);
+    r = await resp.json();
+  } catch (e) { r = { error: "no se pudo hablar con el XiaoZhi" }; }
+  if (r.error) { caja.innerHTML = `<span class="estado mal">⚠️ ${esc(r.error)}</span>`; return; }
+  sensoresNube = (r.equipos || []).filter(x => x.movimiento);
+  if (sensoresNube.length === 0) {
+    caja.innerHTML = `<span class="estado mal">La nube respondió bien, pero no hay sensores de movimiento en el proyecto
+      (${(r.equipos || []).length} equipos en total).</span>`;
+    return;
+  }
+  const d = sensores();
+  caja.innerHTML = '<span class="estado ok">✓ La nube respondió</span>' + sensoresNube.map((f, k) => {
+    const ya = d.lista.some(x => x.devId === f.devId);
+    return `<div class="dato">🚶 ${esc(f.nombre)} · ${esc(f.devId)} ${ya ? "· ya está cargado" :
+      `<button class="boton sec chico" onclick="agregarSensorNube(${k})">Agregar</button>`}</div>`;
+  }).join("");
+}
+
+function agregarSensorNube(k) {
+  const f = sensoresNube[k];
+  editarSensor(-1, { nombre: f.nombre, devId: f.devId });
+}
+
 function importarTinytuya() {
   abrirModal(`
     <h2>Pegar devices.json</h2>
@@ -2049,6 +2251,7 @@ function exportarCopia() {
     pastillero: datos.pastillero, ajustes: datos.ajustes, compras: datos.compras, presion: datos.presion,
     equipos: hayEquipos ? datos.equipos : undefined,
     controles: hayEquipos ? datos.controles : undefined,
+    sensores: hayEquipos ? datos.sensores : undefined,
   };
   const blob = new Blob([JSON.stringify(copia, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
@@ -2140,7 +2343,7 @@ function leerCopia(input) {
     if (c.schema === "xiaozhi-madre-backup") {
       nuevo = { familia: c.familia || [], recordatorios: c.recordatorios || [],
                 pastillero: c.pastillero || { franjas: {} }, ajustes: c.ajustes || {}, compras: c.compras || [],
-                presion: c.presion, equipos: c.equipos, controles: c.controles };
+                presion: c.presion, equipos: c.equipos, controles: c.controles, sensores: c.sensores };
     } else if (c.schema === "xiaozhi-care-backup") {
       nuevo = convertirCopiaVieja(c);
     } else {
@@ -2191,6 +2394,8 @@ async function aplicarImportacion() {
   if (conEquipos) datos.equipos = n.equipos;
   const conControles = hayEquipos && n.controles && typeof n.controles === "object";
   if (conControles) datos.controles = n.controles;
+  const conSensores = hayEquipos && n.sensores && typeof n.sensores === "object" && !Array.isArray(n.sensores);
+  if (conSensores) datos.sensores = n.sensores;
   delete n.repetidos;
   normalizar();
   cerrarModal();
@@ -2201,6 +2406,7 @@ async function aplicarImportacion() {
   }
   if (conEquipos) await guardar("equipos");
   if (conControles) await guardar("controles");
+  if (conSensores) await guardar("sensores");
   aviso("✓ Copia importada y guardada en el XiaoZhi");
 }
 

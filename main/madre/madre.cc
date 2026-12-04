@@ -33,6 +33,7 @@
 #include "telegram_bot.h"
 #if CONFIG_MADRE_EQUIPOS
 #include "equipos.h"
+#include "sensores_nube.h"
 #endif
 
 #define TAG "Madre"
@@ -217,6 +218,7 @@ void Madre::Start() {
     RegistrarAjustesTelegram();
 #if CONFIG_MADRE_EQUIPOS
     Equipos::GetInstance().Start();
+    SensoresNube::GetInstance().Start();
 #endif
     ultima_senal_ms_ = esp_timer_get_time() / 1000;
     // 12 KB: las noticias usan HTTPS (mbedtls) y necesitan bastante pila
@@ -324,6 +326,7 @@ void Madre::IniciarAlmacenamiento() {
     presion_ = Leer("presion", "[]");
     equipos_ = Leer("equipos", "[]");
     controles_ = Leer("controles", "{}");
+    sensores_ = Leer("sensores", "{}");
     ESP_LOGI(TAG, "Datos cargados (%s): familia %u B, recordatorios %u B, pastillero %u B, ajustes %u B",
              particion_.c_str(), (unsigned)familia_.size(), (unsigned)recordatorios_.size(),
              (unsigned)pastillero_.size(), (unsigned)ajustes_.size());
@@ -371,6 +374,7 @@ std::string* Madre::Campo(const std::string& seccion, const char** clave_nvs, bo
 #if CONFIG_MADRE_EQUIPOS
     if (seccion == "equipos")       { *clave_nvs = "equipos";  *es_lista = true;  return &equipos_; }
     if (seccion == "controles")     { *clave_nvs = "controles"; *es_lista = false; return &controles_; }
+    if (seccion == "sensores")      { *clave_nvs = "sensores"; *es_lista = false; return &sensores_; }
 #endif
     return nullptr;
 }
@@ -456,7 +460,7 @@ void Madre::IniciarServidor() {
     static const char* const kSecciones[] = {"/api/familia", "/api/recordatorios", "/api/pastillero",
                                              "/api/ajustes", "/api/compras", "/api/presion",
 #if CONFIG_MADRE_EQUIPOS
-                                             "/api/equipos", "/api/controles",
+                                             "/api/equipos", "/api/controles", "/api/sensores",
 #endif
     };
     for (const char* uri : kSecciones) {
@@ -468,6 +472,7 @@ void Madre::IniciarServidor() {
     }
 #if CONFIG_MADRE_EQUIPOS
     Equipos::GetInstance().RegistrarPaginas(servidor_);
+    SensoresNube::GetInstance().RegistrarPaginas(servidor_);
 #endif
 }
 
@@ -501,7 +506,8 @@ int Madre::ConfigHandler(httpd_req_t* req) {
                ",\"pastillero\":" + m.pastillero_ + ",\"ajustes\":" + m.ajustes_ +
                ",\"compras\":" + m.compras_ + ",\"presion\":" + m.presion_;
 #if CONFIG_MADRE_EQUIPOS
-        json += ",\"equipos\":" + m.equipos_ + ",\"controles\":" + m.controles_;
+        json += ",\"equipos\":" + m.equipos_ + ",\"controles\":" + m.controles_ +
+                ",\"sensores\":" + m.sensores_;
 #endif
     }
     json += ",\"estado\":" + m.EstadoJson() + "}";
@@ -563,6 +569,11 @@ int Madre::GuardarHandler(httpd_req_t* req) {
     if (ok && seccion == "ajustes") {
         m.AplicarAjustes();
     }
+#if CONFIG_MADRE_EQUIPOS
+    if (ok && seccion == "sensores") {
+        SensoresNube::GetInstance().ConfigCambio();
+    }
+#endif
 
     httpd_resp_set_type(req, "application/json");
     if (!ok) {
@@ -998,6 +1009,10 @@ void Madre::Hablar(const char* frase) {
     }
     ultima_conversacion_ms_ = esp_timer_get_time() / 1000;
     activacion_propia_ms_ = ultima_conversacion_ms_;
+}
+
+void Madre::MovimientoEnCasa() {
+    ultima_senal_ms_ = esp_timer_get_time() / 1000;
 }
 
 void Madre::NotificarBoton() {
