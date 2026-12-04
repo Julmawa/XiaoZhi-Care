@@ -66,6 +66,7 @@ private:
         bool encendido = false;
         int fallas = 0;
         bool avisado_falla = false;
+        int64_t primera_falla_ms = 0;  // cuándo empezó la racha de fallas
         int64_t ultimo_ok_ms = 0;
         int64_t orden_ms = 0;  // última orden mandada desde XC (para no avisar ese cambio)
         std::string dps;

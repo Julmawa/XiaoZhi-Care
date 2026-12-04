@@ -466,12 +466,15 @@ void Equipos::Actualizar(const Registro& reg, const tuya::Resultado& r, bool por
             s.dps = r.dps;
             s.error.clear();
         } else {
-            s.fallas++;
+            if (s.fallas++ == 0)
+                s.primera_falla_ms = AhoraMs();
             s.error = r.error;
-            // Sólo las consultas periódicas cuentan (3 seguidas = unos 3 minutos sin respuesta)
-            if (origen.empty() && s.fallas >= 3 && !s.avisado_falla) {
+            // Sólo las consultas periódicas cuentan: 3 seguidas y al menos 10 minutos sin
+            // respuesta (los cortes cortos no avisan)
+            if (origen.empty() && s.fallas >= 3 && !s.avisado_falla &&
+                AhoraMs() - s.primera_falla_ms >= 10 * 60 * 1000) {
                 s.avisado_falla = true;
-                aviso = "⚠️ " + reg.nombre + " no responde hace unos minutos (" + r.error + ").";
+                aviso = "⚠️ " + reg.nombre + " no responde hace más de 10 minutos (" + r.error + ").";
             }
         }
     }

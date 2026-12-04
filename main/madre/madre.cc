@@ -741,6 +741,7 @@ const Interruptor kInterruptores[] = {
     {"resumen", "resumen", "activo", true, "📋 Resumen del día"},
 #if CONFIG_MADRE_EQUIPOS
     {"sensores", "avisos", "sensores", true, "🚶 Avisos de movimiento (más opciones: /sensores)"},
+    {"eqfalla", "avisos", "equipos_falla", true, "⚠️ Avisos de equipos que no responden"},
 #endif
 };
 }  // namespace
