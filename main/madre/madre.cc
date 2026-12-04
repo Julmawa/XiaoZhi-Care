@@ -516,6 +516,44 @@ int Madre::ConfigHandler(httpd_req_t* req) {
     return httpd_resp_send(req, json.data(), json.size());
 }
 
+// Guarda una sección entera (JSON) y aplica los cambios. Devuelve 200, 400 (JSON inválido),
+// 404 (sección desconocida) o 500 (no se pudo guardar).
+int Madre::GuardarSeccion(const std::string& seccion, const std::string& cuerpo) {
+    const char* clave;
+    bool es_lista;
+    std::string* campo;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        campo = Campo(seccion, &clave, &es_lista);
+    }
+    if (campo == nullptr) return 404;
+    cJSON* raiz = cJSON_Parse(cuerpo.c_str());
+    bool valido = raiz != nullptr && (es_lista ? cJSON_IsArray(raiz) : cJSON_IsObject(raiz));
+    std::string limpio;
+    if (valido) {
+        char* txt = cJSON_PrintUnformatted(raiz);
+        if (txt) { limpio = txt; cJSON_free(txt); }
+    }
+    cJSON_Delete(raiz);
+    if (!valido || limpio.empty() || limpio.size() > kMaxSeccion) return 400;
+
+    bool ok = Guardar(clave, limpio);
+    if (ok) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        *campo = limpio;
+    }
+    ESP_LOGI(TAG, "Guardado %s (%u B): %s", seccion.c_str(), (unsigned)limpio.size(), ok ? "OK" : "ERROR");
+    if (ok && seccion == "ajustes") {
+        AplicarAjustes();
+    }
+#if CONFIG_MADRE_EQUIPOS
+    if (ok && seccion == "sensores") {
+        SensoresNube::GetInstance().ConfigCambio();
+    }
+#endif
+    return ok ? 200 : 500;
+}
+
 int Madre::GuardarHandler(httpd_req_t* req) {
     auto& m = GetInstance();
     std::string seccion = req->uri + strlen("/api/");
@@ -535,45 +573,16 @@ int Madre::GuardarHandler(httpd_req_t* req) {
         recibido += r;
     }
 
-    // Validar que sea JSON del tipo correcto
-    const char* clave;
-    bool es_lista;
-    std::string* campo;
-    {
-        std::lock_guard<std::mutex> lock(m.mutex_);
-        campo = m.Campo(seccion, &clave, &es_lista);
-    }
-    if (campo == nullptr) {
+    int r = m.GuardarSeccion(seccion, cuerpo);
+    if (r == 404) {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Sección desconocida");
         return ESP_FAIL;
     }
-    cJSON* raiz = cJSON_Parse(cuerpo.c_str());
-    bool valido = raiz != nullptr && (es_lista ? cJSON_IsArray(raiz) : cJSON_IsObject(raiz));
-    std::string limpio;
-    if (valido) {
-        char* txt = cJSON_PrintUnformatted(raiz);
-        if (txt) { limpio = txt; cJSON_free(txt); }
-    }
-    cJSON_Delete(raiz);
-    if (!valido || limpio.empty()) {
+    if (r == 400) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "JSON inválido");
         return ESP_FAIL;
     }
-
-    bool ok = m.Guardar(clave, limpio);
-    if (ok) {
-        std::lock_guard<std::mutex> lock(m.mutex_);
-        *campo = limpio;
-    }
-    ESP_LOGI(TAG, "Guardado %s (%u B): %s", seccion.c_str(), (unsigned)limpio.size(), ok ? "OK" : "ERROR");
-    if (ok && seccion == "ajustes") {
-        m.AplicarAjustes();
-    }
-#if CONFIG_MADRE_EQUIPOS
-    if (ok && seccion == "sensores") {
-        SensoresNube::GetInstance().ConfigCambio();
-    }
-#endif
+    const bool ok = r == 200;
 
     httpd_resp_set_type(req, "application/json");
     if (!ok) {
@@ -730,6 +739,9 @@ const Interruptor kInterruptores[] = {
     {"remedios", "remedios", "activo", true, "💊 Avisos de los remedios"},
     {"noticias", "noticias", "activo", true, "📰 Noticias"},
     {"resumen", "resumen", "activo", true, "📋 Resumen del día"},
+#if CONFIG_MADRE_EQUIPOS
+    {"sensores", "avisos", "sensores", true, "🚶 Avisos de movimiento (más opciones: /sensores)"},
+#endif
 };
 }  // namespace
 

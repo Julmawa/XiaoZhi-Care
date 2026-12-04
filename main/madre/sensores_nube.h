@@ -8,7 +8,9 @@
 // - Se configuran en la pestaña "Equipos" de la página (sección "sensores" de Madre).
 // - Con cada movimiento: cuenta como señal de vida de mamá (bienestar) y, si corresponde según el
 //   radar de la pieza y el horario, avisa por Telegram.
-// - Telegram: /sensores muestra los últimos movimientos.
+// - Telegram: /sensores muestra los últimos movimientos y botones para elegir cuándo avisar
+//   (prender/apagar, pausar un rato, horario, minutos entre avisos). Cada aviso de movimiento
+//   trae botones para pausarlos. La pausa se guarda sólo en memoria (si se reinicia, se pierde).
 // - Una tarea propia hace los pedidos HTTPS (nunca la tarea principal).
 //
 // Sección "sensores" (JSON):
@@ -109,6 +111,15 @@ private:
     void Resultado(bool ok, const std::string& error);
 
     std::string TextoTelegram();
+    // /sensores: texto + botones para elegir cuándo llegan los avisos
+    std::string MenuTelegram(std::string& botones);
+    // Botones que van con cada aviso de movimiento (pausar)
+    std::string BotonesAviso(const Config& c);
+    // Cambia la sección "sensores" (como la página) y la guarda. false si no se pudo.
+    bool CambiarConfig(const std::function<void(cJSON*)>& cambio);
+    // Próxima vez que termina el horario de avisos (o las 8:00 si avisa todo el día)
+    int64_t FinDelHorario(const Config& c);
+    std::atomic<int64_t> pausa_hasta_ms_{0};  // hora mundial (ms); 0 = sin pausa
     void RegistrarTelegram();
     static int EstadoHandler(httpd_req_t* req);
     static int BuscarHandler(httpd_req_t* req);

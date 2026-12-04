@@ -11,6 +11,7 @@
 #include <freertos/task.h>
 #include <psa/crypto.h>
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -122,6 +123,26 @@ std::string HaceMundial(int64_t mundial_ms) {
     if (min < 24 * 60)
         return "hace " + std::to_string(min / 60) + " h";
     return "hace " + std::to_string(min / (24 * 60)) + " días";
+}
+
+// "22", "22:00", "7:30" -> "22:00", "07:30"; vacío si no es una hora
+std::string HoraTexto(const char* s) {
+    int h = -1, m = 0;
+    char extra = 0;
+    if (sscanf(s, "%d:%d%c", &h, &m, &extra) < 1 || extra != 0 || h < 0 || h > 23 || m < 0 ||
+        m > 59)
+        return "";
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%02d:%02d", h, m);
+    return buf;
+}
+
+// Reemplaza (o agrega) un campo de un objeto cJSON
+void Poner(cJSON* o, const char* campo, cJSON* valor) {
+    if (cJSON_GetObjectItemCaseSensitive(o, campo))
+        cJSON_ReplaceItemInObjectCaseSensitive(o, campo, valor);
+    else
+        cJSON_AddItemToObject(o, campo, valor);
 }
 
 bool EnHorario(int desde, int hasta, int64_t mundial_ms) {
@@ -496,7 +517,8 @@ void SensoresNube::Movimiento(const Config& c, const Sensor& s, int64_t cuando) 
         madre.MovimientoEnCasa();  // señal de vida para el bienestar
 
     bool avisar = s.avisar != "nunca" && EnHorario(c.desde_min, c.hasta_min, cuando) &&
-                  atraso < 15 * 60 * 1000;
+                  atraso < 15 * 60 * 1000 && madre.Avisa("sensores");  // Ajustes > Avisos
+    const bool en_pausa = AhoraMundialMs() < pausa_hasta_ms_.load();  // pausa desde Telegram
     if (avisar && s.avisar == "fuera")
         avisar = radar == 1 || (radar == 0 && c.sin_radar);
 
@@ -508,6 +530,10 @@ void SensoresNube::Movimiento(const Config& c, const Sensor& s, int64_t cuando) 
         st.recientes.push_back(cuando);
         if (st.recientes.size() > kRecientes)
             st.recientes.erase(st.recientes.begin());
+        if (avisar && en_pausa) {
+            st.callados++;  // en pausa: se cuenta para el próximo aviso
+            avisar = false;
+        }
         if (avisar && st.ultimo_aviso_ms != 0 &&
             AhoraMs() - st.ultimo_aviso_ms < (int64_t)c.minutos * 60 * 1000) {
             st.callados++;  // ya avisé hace poco: no repetir
@@ -535,8 +561,8 @@ void SensoresNube::Movimiento(const Config& c, const Sensor& s, int64_t cuando) 
     if (callados > 0)
         texto += "\n(Además hubo " + std::to_string(callados) +
                  (callados == 1 ? " movimiento" : " movimientos") + " desde el aviso anterior.)";
-    if (madre.Avisa("sensores"))
-        TelegramBot::GetInstance().QueueMessage(texto);
+    // Con botones para pausar los avisos (por eso va por la cola urgente, que acepta botones)
+    TelegramBot::GetInstance().QueueUrgent(texto, "", BotonesAviso(c));
     madre.AnotarEvento("🚶 " + HoraDe(cuando) + " movimiento en " + s.nombre +
                        (radar == 1 ? " (no estaba en la pieza)" : ""));
 }
@@ -591,13 +617,175 @@ std::string SensoresNube::TextoTelegram() {
 
 void SensoresNube::RegistrarTelegram() {
     TelegramBot::GetInstance().AddAdminCommand(
-        [this](const std::string& cmd, const std::string&, std::string& texto, std::string&) {
+        [this](const std::string& cmd, const std::string& arg, std::string& texto,
+               std::string& botones) {
             if (cmd != "/sensores")
                 return false;
-            texto = TextoTelegram();
+            // "/sensores horario 22:00 08:00", "/sensores horario todo", "/sensores minutos 30"
+            if (!arg.empty()) {
+                char que[16] = {0}, a[8] = {0}, b[8] = {0};
+                int n = sscanf(arg.c_str(), "%15s %7s %7s", que, a, b);
+                bool ok = false;
+                if (n >= 2 && strcmp(que, "horario") == 0 && strcmp(a, "todo") == 0) {
+                    ok = CambiarConfig([](cJSON* r) {
+                        Poner(r, "desde", cJSON_CreateString("00:00"));
+                        Poner(r, "hasta", cJSON_CreateString("00:00"));
+                    });
+                } else if (n == 3 && strcmp(que, "horario") == 0) {
+                    std::string d = HoraTexto(a), h = HoraTexto(b);
+                    ok = !d.empty() && !h.empty() && CambiarConfig([&](cJSON* r) {
+                        Poner(r, "desde", cJSON_CreateString(d.c_str()));
+                        Poner(r, "hasta", cJSON_CreateString(h.c_str()));
+                    });
+                } else if (n == 2 && strcmp(que, "minutos") == 0) {
+                    char* fin = nullptr;
+                    long m = strtol(a, &fin, 10);
+                    ok = fin && *fin == 0 && m >= 0 && m <= 24 * 60 &&
+                         CambiarConfig([m](cJSON* r) { Poner(r, "minutos", cJSON_CreateNumber(m)); });
+                }
+                texto = ok ? "✅ Listo, cambiado.\n\n"
+                           : "No lo entendí. Ejemplos:\n/sensores horario 22:00 08:00\n"
+                             "/sensores horario todo\n/sensores minutos 30\n\n";
+                texto += MenuTelegram(botones);
+                return true;
+            }
+            texto = MenuTelegram(botones);
             return true;
         },
-        "/sensores - últimos movimientos que vieron los sensores (comedor, etc.)");
+        "/sensores - movimientos de los sensores y cuándo avisar (pausar, horario, minutos)");
+
+    TelegramBot::GetInstance().AddCallbackHandler(
+        [this](const std::string& data, std::string& texto, std::string& botones) {
+            if (data.rfind("sen:", 0) != 0)
+                return false;
+            const std::string id = data.substr(4);
+            const Config c = LeerConfig();
+            const int64_t ahora = AhoraMundialMs();
+            bool ok = true;
+            std::string hecho;
+            if (id == "p60" || id == "p180") {
+                const int min = id == "p60" ? 60 : 180;
+                pausa_hasta_ms_ = ahora + (int64_t)min * 60 * 1000;
+                hecho = "🔕 Avisos de movimiento en pausa hasta las " + HoraDe(pausa_hasta_ms_) + ".";
+            } else if (id == "pfin") {
+                pausa_hasta_ms_ = FinDelHorario(c);
+                hecho = "🔕 Avisos de movimiento en pausa hasta las " + HoraDe(pausa_hasta_ms_) + ".";
+            } else if (id == "p0") {
+                pausa_hasta_ms_ = 0;
+                hecho = "🔔 Se terminó la pausa: vuelvo a avisar los movimientos.";
+            } else if (id == "tog") {
+                const bool antes = Madre::GetInstance().Avisa("sensores");
+                ok = Madre::GetInstance().CambiarAjuste("avisos", "sensores", cJSON_CreateBool(!antes));
+                hecho = antes ? "⛔ Avisos de movimiento apagados." : "🔔 Avisos de movimiento prendidos.";
+            } else if (id == "m+" || id == "m-") {
+                static const int kPasos[] = {0, 5, 15, 30, 60, 120, 240};
+                const int n = sizeof(kPasos) / sizeof(kPasos[0]);
+                int i = 0;
+                while (i < n - 1 && kPasos[i] < c.minutos)
+                    i++;  // primer paso >= actual
+                if (id == "m+")
+                    i = kPasos[i] > c.minutos ? i : std::min(i + 1, n - 1);
+                else
+                    i = std::max(i - 1, 0);
+                const int m = kPasos[i];
+                ok = CambiarConfig([m](cJSON* r) { Poner(r, "minutos", cJSON_CreateNumber(m)); });
+                hecho = "⏱ Mínimo entre avisos del mismo sensor: " + std::to_string(m) + " min.";
+            } else if (id == "hnoche" || id == "htodo") {
+                const char* d = id == "hnoche" ? "22:00" : "00:00";
+                const char* h = id == "hnoche" ? "08:00" : "00:00";
+                ok = CambiarConfig([&](cJSON* r) {
+                    Poner(r, "desde", cJSON_CreateString(d));
+                    Poner(r, "hasta", cJSON_CreateString(h));
+                });
+                hecho = id == "hnoche" ? "🌙 Aviso sólo de 22:00 a 08:00." : "☀️ Aviso a toda hora.";
+            } else if (id != "menu") {
+                return false;
+            }
+            texto = ok ? (hecho.empty() ? "" : hecho + "\n\n") : "No lo pude cambiar.\n\n";
+            texto += MenuTelegram(botones);
+            return true;
+        });
+}
+
+std::string SensoresNube::BotonesAviso(const Config& c) {
+    return "{\"inline_keyboard\":[[{\"text\":\"🔕 1 hora\",\"callback_data\":\"sen:p60\"},"
+           "{\"text\":\"🔕 3 horas\",\"callback_data\":\"sen:p180\"},"
+           "{\"text\":\"🔕 Hasta las " +
+           HoraDe(FinDelHorario(c)) +
+           "\",\"callback_data\":\"sen:pfin\"}],"
+           "[{\"text\":\"⚙️ Cuándo avisar\",\"callback_data\":\"sen:menu\"}]]}";
+}
+
+int64_t SensoresNube::FinDelHorario(const Config& c) {
+    const int fin = c.desde_min == c.hasta_min ? 8 * 60 : c.hasta_min;
+    time_t ahora = time(nullptr);
+    struct tm tm;
+    localtime_r(&ahora, &tm);
+    tm.tm_hour = fin / 60;
+    tm.tm_min = fin % 60;
+    tm.tm_sec = 0;
+    time_t t = mktime(&tm);
+    if (t <= ahora) {
+        tm.tm_mday++;
+        tm.tm_isdst = -1;
+        t = mktime(&tm);
+    }
+    return (int64_t)t * 1000;
+}
+
+bool SensoresNube::CambiarConfig(const std::function<void(cJSON*)>& cambio) {
+    auto& madre = Madre::GetInstance();
+    cJSON* raiz = cJSON_Parse(madre.GetSeccion("sensores").c_str());
+    if (!cJSON_IsObject(raiz)) {
+        cJSON_Delete(raiz);
+        raiz = cJSON_CreateObject();
+    }
+    cambio(raiz);
+    char* txt = cJSON_PrintUnformatted(raiz);
+    cJSON_Delete(raiz);
+    if (!txt)
+        return false;
+    const std::string json = txt;
+    cJSON_free(txt);
+    return madre.GuardarSeccion("sensores", json) == 200;
+}
+
+std::string SensoresNube::MenuTelegram(std::string& botones) {
+    const Config c = LeerConfig();
+    std::string t = TextoTelegram();
+    if (c.lista.empty()) {
+        botones.clear();
+        return t;
+    }
+    const bool prendidos = Madre::GetInstance().Avisa("sensores");
+    const int64_t pausa = pausa_hasta_ms_.load();
+    const bool en_pausa = pausa > AhoraMundialMs();
+    t += "\n\n🔔 Avisos por Telegram: ";
+    if (!prendidos)
+        t += "apagados.";
+    else if (en_pausa)
+        t += "en pausa hasta las " + HoraDe(pausa) + ".";
+    else
+        t += "prendidos.";
+    t += "\n⏱ Mínimo entre avisos del mismo sensor: " + std::to_string(c.minutos) + " min.";
+    t += "\nTambién podés escribir: /sensores horario 23:00 07:00 · /sensores minutos 30";
+
+    botones = "{\"inline_keyboard\":[";
+    botones += std::string("[{\"text\":\"") +
+               (prendidos ? "✅ Avisos de movimiento" : "⬜ Avisos de movimiento") +
+               "\",\"callback_data\":\"sen:tog\"}],";
+    if (en_pausa)
+        botones += "[{\"text\":\"▶️ Quitar la pausa\",\"callback_data\":\"sen:p0\"}],";
+    botones += "[{\"text\":\"🔕 1 hora\",\"callback_data\":\"sen:p60\"},"
+               "{\"text\":\"🔕 3 horas\",\"callback_data\":\"sen:p180\"},"
+               "{\"text\":\"🔕 Hasta las " +
+               HoraDe(FinDelHorario(c)) +
+               "\",\"callback_data\":\"sen:pfin\"}],"
+               "[{\"text\":\"🌙 Sólo de noche (22 a 8)\",\"callback_data\":\"sen:hnoche\"},"
+               "{\"text\":\"☀️ A toda hora\",\"callback_data\":\"sen:htodo\"}],"
+               "[{\"text\":\"⏱ Minutos -\",\"callback_data\":\"sen:m-\"},"
+               "{\"text\":\"⏱ Minutos +\",\"callback_data\":\"sen:m+\"}]]}";
+    return t;
 }
 
 // ----------------------------------------------------------------------------

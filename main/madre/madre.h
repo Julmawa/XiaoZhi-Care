@@ -83,6 +83,11 @@ public:
     // Claves: inicio, pagina, remedios, recordatorios, recordatorio_ok, presion, equipos_voz,
     // equipos_cambios, equipos_falla, sensores. Las emergencias se mandan siempre.
     bool Avisa(const char* clave);
+    // Guarda una sección entera (JSON), como la página. 200 ok, 400 JSON inválido,
+    // 404 sección desconocida, 500 no se pudo guardar.
+    int GuardarSeccion(const std::string& seccion, const std::string& json);
+    // Cambia un valor de "ajustes" (seccion vacía = en la raíz), lo guarda y lo aplica.
+    bool CambiarAjuste(const char* seccion, const char* campo, cJSON* valor);  // toma valor
 
 private:
     Madre() = default;
@@ -135,7 +140,6 @@ private:
     };
     Ajustes aj_;
     void AplicarAjustes();
-    bool CambiarAjuste(const char* seccion, const char* campo, cJSON* valor);  // toma valor
     std::string TextoAjustes(std::string& botones);
     void RegistrarAjustesTelegram();
 
