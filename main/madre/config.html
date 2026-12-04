@@ -156,6 +156,12 @@
   .chip.on { background: var(--verde-claro); color: var(--verde); font-weight: 600; }
   .apagado { opacity: .5; }
   .grupo-rec { margin: 22px 0 8px; }
+  /* Pestaña Equipos: una tarjeta por parte (como Ajustes) y los equipos adentro */
+  .bloque { margin-bottom: 16px; }
+  .bloque .items { margin-top: 12px; }
+  .bloque .items .tarjeta { background: var(--fondo); margin-bottom: 8px; }
+  .bloque .items .vacio { padding: 16px 10px; }
+  .sub-tit { font-weight: 700; font-size: 16px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--borde); }
   .estado { display: inline-block; margin-top: 6px; padding: 4px 10px; border-radius: 999px; font-size: 15px;
             font-weight: 600; background: var(--estado-f); color: var(--estado-t); }
   .estado.ok { background: var(--verde-claro); color: var(--verde); }
@@ -348,32 +354,33 @@
 
   <!-- ===================== EQUIPOS ===================== -->
   <section class="seccion" id="sec-equipos">
-    <p class="intro">Térmicas y enchufes WiFi (Tuya / Smart Life) que XiaoZhi puede prender y apagar.
-      Primero se configuran en la app Smart Life. Mamá los maneja por voz
-      (<i>"prendé el aire"</i>, siempre le pregunta antes) y vos por Telegram con <b>/equipos</b>.</p>
-    <div id="listaEquipos"></div>
-    <button class="boton agregar" onclick="editarEquipo(-1)">＋ Agregar equipo</button>
+    <p class="intro">Lo que XiaoZhi maneja o vigila en la casa, en tres partes. Mamá maneja los equipos por voz
+      (siempre le pregunta antes) y vos por Telegram con <b>/equipos</b> y <b>/sensores</b>.</p>
 
-    <div class="grupo-tit grupo-rec"><span class="ico">🚶</span>Sensores de movimiento</div>
-    <p class="intro">Sensores a pila de Smart Life (por ejemplo el del comedor). Duermen casi siempre, así que
-      XiaoZhi los lee <b>desde la nube de Tuya</b> cada tanto. Cada movimiento cuenta como señal de vida de mamá
-      y, en el horario que elijas, te avisa por Telegram si ella no está en la pieza (según el radar).
-      Por Telegram: <b>/sensores</b>.</p>
-    <div id="listaSensores"></div>
-    <div class="botones-eq">
-      <button class="boton sec chico" onclick="editarNube()">☁️ Nube y avisos</button>
-      <button class="boton sec chico" onclick="buscarSensores()">🔎 Buscar sensores en la nube</button>
+    <div class="tarjeta bloque">
+      <div class="grupo-tit"><span class="ico">🔌</span>Térmicas y enchufes</div>
+      <div class="sub">Equipos WiFi de Tuya / Smart Life que XiaoZhi prende y apaga por la red de la casa.
+        Mamá: <i>"prendé el aire"</i>.</div>
+      <div id="listaEquipos" class="items"></div>
+      <div class="botones-eq">
+        <button class="boton chico" onclick="editarEquipo(-1)">＋ Agregar equipo</button>
+        <button class="boton sec chico" onclick="importarTinytuya()">📋 Pegar devices.json</button>
+        <button class="boton sec chico" onclick="buscarEquipos()">📡 Buscar en la red</button>
+      </div>
+      <div class="ayuda">Cada equipo necesita su <b>ID</b> y su <b>clave local</b>. Se sacan una sola vez desde la PC
+        con <b>python -m tinytuya wizard</b>, que deja un archivo <b>devices.json</b>: pegalo y se cargan todos.</div>
+      <div id="resultadoBusqueda" class="prueba-eq"></div>
     </div>
-    <div id="resultadoSensores" class="prueba-eq"></div>
 
-    <div class="grupo-tit grupo-rec"><span class="ico">🎛️</span>Con control remoto (Broadlink)</div>
-    <p class="intro">Un Broadlink hace de control remoto: XiaoZhi aprieta los botones del aire, la tele, el
-      ventilador o lo que sea que tenga control infrarrojo. Mamá: <i>"poné el aire del dormitorio a 24"</i>,
-      <i>"subí el volumen de la tele"</i> (siempre le pregunta antes).</p>
-    <div id="listaAires"></div>
-    <button class="boton agregar" onclick="editarAire(-1)">＋ Agregar dispositivo</button>
-    <div class="tarjeta">
-      <div class="grupo-tit"><span class="ico">📡</span>Broadlink</div>
+    <div class="tarjeta bloque">
+      <div class="grupo-tit"><span class="ico">🎛️</span>Aparatos con control remoto</div>
+      <div class="sub">Un Broadlink hace de control remoto infrarrojo: XiaoZhi aprieta los botones del aire, la tele o
+        el ventilador. Mamá: <i>"poné el aire del dormitorio a 24"</i>, <i>"subí el volumen de la tele"</i>.</div>
+      <div id="listaAires" class="items"></div>
+      <div class="botones-eq">
+        <button class="boton chico" onclick="editarAire(-1)">＋ Agregar aparato</button>
+      </div>
+      <div class="sub-tit">📡 Broadlink (el control)</div>
       <div id="listaRemotos"></div>
       <div class="botones-eq">
         <button class="boton sec chico" onclick="buscarRemotos()">📡 Buscar Broadlink en la red</button>
@@ -381,16 +388,19 @@
       </div>
       <div id="resultadoRemotos" class="prueba-eq"></div>
     </div>
-    <div class="tarjeta">
-      <div class="grupo-tit"><span class="ico">🔎</span>Buscar e importar</div>
-      <div class="sub">Para cada equipo hacen falta su <b>ID</b> y su <b>clave local</b>. Se sacan una sola vez
-        desde la PC con <b>python -m tinytuya wizard</b> (necesita una cuenta gratis en iot.tuya.com vinculada
-        a Smart Life). Ese programa deja un archivo <b>devices.json</b>: pegalo acá y se cargan todos.</div>
+
+    <div class="tarjeta bloque">
+      <div class="grupo-tit"><span class="ico">🚶</span>Sensores de movimiento</div>
+      <div class="sub">Sensores a pila de Smart Life (por ejemplo el del comedor). Duermen casi siempre, así que XiaoZhi
+        los lee <b>desde la nube de Tuya</b>. Cada movimiento cuenta como señal de vida y, en el horario que elijas,
+        te avisa por Telegram si mamá no está en la pieza (según el radar).</div>
+      <div id="estadoNube"></div>
+      <div id="listaSensores" class="items"></div>
       <div class="botones-eq">
-        <button class="boton sec chico" onclick="importarTinytuya()">📋 Pegar devices.json</button>
-        <button class="boton sec chico" onclick="buscarEquipos()">📡 Buscar en la red</button>
+        <button class="boton sec chico" onclick="editarNube()">☁️ Nube y avisos</button>
+        <button class="boton sec chico" onclick="buscarSensores()">🔎 Buscar sensores en la nube</button>
       </div>
-      <div id="resultadoBusqueda" class="prueba-eq"></div>
+      <div id="resultadoSensores" class="prueba-eq"></div>
     </div>
   </section>
 
@@ -1320,7 +1330,8 @@ function dibujarAjustes() {
 
     <div class="tarjeta">
       <div class="grupo-tit"><span class="ico">💚</span>Control de bienestar</div>
-      <div class="sub">Te avisa por Telegram si pasa mucho tiempo sin ninguna señal de mamá (radar, botón o voz).</div>
+      <div class="sub">Te avisa por Telegram si pasa mucho tiempo sin ninguna señal de mamá (radar, botón, voz o
+        sensores de movimiento).</div>
       <label class="interruptor">Avisarme <input type="checkbox" id="aBienestar" ${a.bienestar.activo ? "checked" : ""}></label>
       <label>Avisar después de: <span class="valor" id="aHorasTxt">${a.bienestar.horas} h</span> sin señales</label>
       <input type="range" id="aHoras" min="4" max="24" step="1" value="${a.bienestar.horas}"
@@ -1637,17 +1648,20 @@ function sensores() {
 function dibujarSensores() {
   const d = sensores();
   const cont = document.getElementById("listaSensores");
+  const nube = document.getElementById("estadoNube");
   const err = estadoSens.error ? `<div class="dato sub"><span class="estado mal">⚠️ ${esc(estadoSens.error)}</span></div>` : "";
   if (!d.nube.id || !d.nube.secreto) {
+    nube.innerHTML = "";
     cont.innerHTML = `<div class="tarjeta vacio">Falta cargar el Access ID y el Access Secret del proyecto de
       iot.tuya.com (los mismos de tinytuya). Tocá <b>☁️ Nube y avisos</b>.</div>`;
     return;
   }
   const horario = d.desde === d.hasta ? "todo el día" : `de ${esc(d.desde)} a ${esc(d.hasta)}`;
   const radar = ["el radar no tiene datos", "el radar no ve a nadie", "el radar la ve", "el radar la ve"][estadoSens.radar || 0];
-  let html = `<div class="tarjeta"><div class="sub">Avisos ${horario} · mínimo ${+d.minutos} min entre avisos ·
+  nube.innerHTML = `<div class="dato sub">⏰ Avisos ${horario} · mínimo ${+d.minutos} min entre avisos ·
     lee la nube cada ${+d.cada} s · ahora ${radar}${estadoSens.horas !== undefined ?
-    ` · ${+estadoSens.llamadas} pedidos a la nube en ${+estadoSens.horas} h` : ""}</div>${err}</div>`;
+    ` · ${+estadoSens.llamadas} pedidos a la nube en ${+estadoSens.horas} h` : ""}</div>${err}`;
+  let html = "";
   if (d.lista.length === 0) {
     html += `<div class="tarjeta vacio">Todavía no hay sensores. Tocá <b>🔎 Buscar sensores en la nube</b>
       (primero guardá el Access ID y el Secret).</div>`;
@@ -1936,7 +1950,7 @@ function dibujarAires() {
     c.remotos.map((r, i) => `<div class="dato">📡 <b>${esc(r.nombre)}</b> · ${esc(r.ip)}
       <button class="btn-ico" onclick="borrarRemoto(${i})" title="Quitar">🗑️</button></div>`).join("");
   if (c.aires.length === 0) {
-    cont.innerHTML = `<div class="tarjeta vacio">Todavía no hay dispositivos con control remoto.</div>`;
+    cont.innerHTML = `<div class="tarjeta vacio">Todavía no hay aparatos con control remoto.</div>`;
     return;
   }
   cont.innerHTML = c.aires.map((a, i) => {

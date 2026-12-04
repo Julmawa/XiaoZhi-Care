@@ -1048,8 +1048,11 @@ void Madre::RevisarBienestar(int64_t ahora) {
         if (activo && sin_senal >= (int64_t)horas * 3600 * 1000) {
             bienestar_alertado_ = true;
             std::string msg = "⚠️ No hay señales de mamá desde las " + hora_de(sin_senal) + " (hace " +
-                              std::to_string(sin_senal / 3600000) + " h): el radar no la detecta y no usó "
-                              "el botón ni habló con XiaoZhi.";
+                              std::to_string(sin_senal / 3600000) + " h): el radar no la detecta"
+#if CONFIG_MADRE_EQUIPOS
+                              ", los sensores de movimiento no la vieron"
+#endif
+                              " y no usó el botón ni habló con XiaoZhi.";
             ESP_LOGW(TAG, "%s", msg.c_str());
             TelegramBot::GetInstance().QueueMessage(msg);
             Anotar("⚠️ " + hora_de(0) + " te avisé que no había señales de mamá");
