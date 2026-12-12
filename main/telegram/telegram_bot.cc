@@ -63,6 +63,7 @@ extern const char familia_txt_end[] asm("_binary_familia_txt_end");
 namespace {
 
 constexpr size_t kMaxRecent = 10;        // mensajes recientes que se guardan
+constexpr size_t kMaxPendingVoices = 5;  // notas de voz esperando que vuelva alguien
 constexpr int kHttpConnectId = 3;        // sólo importa en placas 4G (ML307); en WiFi se ignora
 constexpr int kOpusFrameMs = 60;         // duración de cada paquete Opus grabado
 constexpr int kRecordSampleRate = 16000;
@@ -942,6 +943,8 @@ bool TelegramBot::IsAllowed(const std::string& chat_id) {
 }
 
 void TelegramBot::Deliver(const TelegramMessage& msg) {
+    const bool present = SomeonePresent();
+    const bool alert_now = present && Application::GetInstance().GetDeviceState() == kDeviceStateIdle;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
         recent_.push_back(msg);
@@ -949,27 +952,60 @@ void TelegramBot::Deliver(const TelegramMessage& msg) {
 #if CONFIG_TELEGRAM_SPEAK_INCOMING
         announce_pending_ = true;
 #endif
+        // Sin nadie en la pieza: la campana suena cuando vuelva (ProcessPendingVoice)
+        if (!present) pending_alert_ = msg.from + ": " + msg.text;
     }
 
-    if (Application::GetInstance().GetDeviceState() == kDeviceStateIdle) {
+    if (alert_now) {
         ShowAlert(msg.from + ": " + msg.text, true);
+    } else if (!present) {
+        ESP_LOGI(TAG, "No hay nadie en la pieza: el mensaje de %s espera", msg.from.c_str());
     }
 }
 
-// Cuando el equipo está libre, "despierta" al asistente con una frase corta
-// (el servidor sólo acepta textos cortos como palabra de activación).
-// El asistente entonces llama a self.telegram.get_messages y lee los nuevos.
+// Cuando el equipo está libre (y hay alguien en la pieza), avisa lo que esperaba:
+// primero las notas de voz guardadas y después los mensajes de texto, "despertando"
+// al asistente con una frase corta (el servidor sólo acepta textos cortos como
+// palabra de activación). El asistente llama a self.telegram.get_messages y lee los nuevos.
 void TelegramBot::ProcessPendingVoice() {
-#if CONFIG_TELEGRAM_SPEAK_INCOMING
     auto& app = Application::GetInstance();
     if (app.GetDeviceState() != kDeviceStateIdle) return;
+    if (!SomeonePresent()) return;   // esperar a que el radar vea a alguien
 
+    // Notas de voz que llegaron sin nadie en la pieza (una por vuelta)
+    PendingVoice voice;
+    bool have_voice = false;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
-        if (!announce_pending_) return;
-        announce_pending_ = false;
+        if (!pending_voices_.empty()) {
+            voice = pending_voices_.front();
+            pending_voices_.pop_front();
+            have_voice = true;
+        }
+    }
+    if (have_voice) {
+        ESP_LOGI(TAG, "Volvió alguien: reproduciendo el audio de %s que esperaba", voice.from.c_str());
+        PlayVoice(voice);
+        return;
     }
 
+    std::string alert;
+    bool announce = false;
+    {
+        std::lock_guard<std::mutex> lock(data_mutex_);
+        alert.swap(pending_alert_);
+#if CONFIG_TELEGRAM_SPEAK_INCOMING
+        announce = announce_pending_;
+        announce_pending_ = false;
+#endif
+    }
+    if (!alert.empty()) {
+        ESP_LOGI(TAG, "Volvió alguien: avisando el mensaje que esperaba");
+        ShowAlert(alert, true);   // campana + texto en pantalla
+    }
+    if (!announce) return;
+
+#if CONFIG_TELEGRAM_SPEAK_INCOMING
     // Dejar que se escuche el sonido de aviso antes de abrir la conversación
 #if CONFIG_MADRE_ENABLE
     vTaskDelay(pdMS_TO_TICKS(2300));   // la campana dura 2,1 s
@@ -1892,6 +1928,28 @@ void TelegramBot::HandleIncomingVoice(const std::string& chat_id, const std::str
         return;
     }
 
+    PendingVoice v{chat_id, from, file_id, duration_s};
+    if (!SomeonePresent()) {
+        // Nadie en la pieza: se guarda y se reproduce cuando vuelva (ProcessPendingVoice).
+        // Sólo se guarda el file_id; el audio se baja recién al reproducirlo.
+        std::lock_guard<std::mutex> lock(data_mutex_);
+        if (pending_voices_.size() >= kMaxPendingVoices) {
+            ESP_LOGW(TAG, "Demasiados audios esperando: se descarta el de %s",
+                     pending_voices_.front().from.c_str());
+            pending_voices_.pop_front();
+        }
+        pending_voices_.push_back(v);
+        ESP_LOGI(TAG, "No hay nadie en la pieza: el audio de %s espera", from.c_str());
+        return;
+    }
+    PlayVoice(v);
+}
+
+void TelegramBot::PlayVoice(const PendingVoice& v) {
+    const std::string& chat_id = v.chat_id;
+    const std::string& from = v.from;
+    const int duration_s = v.duration_s;
+
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
         TelegramMessage m{chat_id, from, "(mensaje de voz de " + std::to_string(duration_s) + " segundos, ya reproducido)"};
@@ -1901,7 +1959,7 @@ void TelegramBot::HandleIncomingVoice(const std::string& chat_id, const std::str
     }
 
     std::string ogg;
-    if (!DownloadFile(file_id, ogg)) {
+    if (!DownloadFile(v.file_id, ogg)) {
         SendMessage("No pude descargar el audio.", chat_id);
         return;
     }

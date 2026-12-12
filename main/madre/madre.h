@@ -50,6 +50,10 @@ public:
 
     // Estado actual del radar de la pieza: 0 = sin datos, 1 = nadie, 2 = en movimiento, 3 = quieta.
     int EstadoRadar() const { return estado_radar_; }
+    // Regla común de todos los avisos (Telegram, recordatorios, servidor): esperan mientras el
+    // radar diga que no hay nadie. Con el radar apagado en Ajustes o sin datos se avisa igual,
+    // para no perder nada. La emergencia no pasa por acá: habla siempre.
+    bool HayAQuienAvisar() const { return estado_radar_ != 1; }
     // Un sensor de la casa (por ejemplo el del comedor) vio movimiento: cuenta como señal de vida.
     void MovimientoEnCasa();
 

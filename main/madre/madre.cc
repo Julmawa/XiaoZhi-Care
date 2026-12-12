@@ -216,6 +216,9 @@ void Madre::Start() {
     RegistrarResumenTelegram();
     RegistrarEmergenciaTelegram();
     RegistrarAjustesTelegram();
+    // Los mensajes de Telegram (texto y voz) esperan a que el radar vea a alguien en la
+    // pieza, igual que el resto de los avisos.
+    TelegramBot::GetInstance().SetPresenceCheck([this]() { return HayAQuienAvisar(); });
 #if CONFIG_MADRE_EQUIPOS
     Equipos::GetInstance().Start();
     SensoresNube::GetInstance().Start();
@@ -994,7 +997,7 @@ bool Madre::PuedeHablar(int64_t ahora, bool es_saludo) {
     if (app.GetDeviceState() != kDeviceStateIdle) return false;
     if (TelegramBot::GetInstance().IsVoiceBusy()) return false;
     if (ahora - ultima_conversacion_ms_ < 5000) return false;   // recién terminó una charla
-    if (estado_radar_ == 1) return false;                        // no hay nadie en la pieza
+    if (!HayAQuienAvisar()) return false;                        // no hay nadie en la pieza
     if (!es_saludo && Durmiendo(ahora)) return false;           // no despertarla
     return true;
 }

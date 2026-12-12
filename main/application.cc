@@ -278,6 +278,9 @@ void Application::Run() {
             clock_ticks_++;
             auto display = Board::GetInstance().GetDisplay();
             display->UpdateStatusBar();
+#if CONFIG_MADRE_ENABLE
+            DeliverWaitingNotice();
+#endif
 
             // Print debug info every 10 seconds
             if (clock_ticks_ % 10 == 0) {
@@ -627,7 +630,13 @@ void Application::InitializeProtocol() {
 
             Schedule([this, url = std::string(audio_url->valuestring),
                       subtitles = std::move(subtitles)]() mutable {
+#if CONFIG_MADRE_ENABLE
+                NotifyWhenPresent([this, url = std::move(url), subtitles = std::move(subtitles)]() {
+                    StartNotification(url, subtitles);
+                });
+#else
                 StartNotification(std::move(url), std::move(subtitles));
+#endif
             });
         } else if (strcmp(type->valuestring, "tts") == 0) {
             auto state = cJSON_GetObjectItem(root, "state");
@@ -713,8 +722,18 @@ void Application::InitializeProtocol() {
             auto message = cJSON_GetObjectItem(root, "message");
             auto emotion = cJSON_GetObjectItem(root, "emotion");
             if (cJSON_IsString(status) && cJSON_IsString(message) && cJSON_IsString(emotion)) {
+#if CONFIG_MADRE_ENABLE
+                Schedule([this, st = std::string(status->valuestring),
+                          msg = std::string(message->valuestring),
+                          emo = std::string(emotion->valuestring)]() {
+                    NotifyWhenPresent([this, st, msg, emo]() {
+                        Alert(st.c_str(), msg.c_str(), emo.c_str(), Lang::Sounds::OGG_VIBRATION);
+                    });
+                });
+#else
                 Alert(status->valuestring, message->valuestring, emotion->valuestring,
                       Lang::Sounds::OGG_VIBRATION);
+#endif
             } else {
                 ESP_LOGW(TAG, "Alert command requires status, message and emotion");
             }
@@ -1120,6 +1139,35 @@ void Application::ConfigureWakeWordForListening() {
     audio_service_.EnableWakeWordDetection(false);
 #endif
 }
+
+#if CONFIG_MADRE_ENABLE
+void Application::NotifyWhenPresent(std::function<void()> notice) {
+    // En plena charla hay alguien, aunque el radar no lo vea
+    if (GetDeviceState() != kDeviceStateIdle || Madre::GetInstance().HayAQuienAvisar()) {
+        notice();
+        return;
+    }
+    constexpr size_t kMaxWaitingNotices = 5;
+    if (waiting_notices_.size() >= kMaxWaitingNotices) {
+        ESP_LOGW(TAG, "Too many waiting notices, dropping the oldest");
+        waiting_notices_.pop_front();
+    }
+    waiting_notices_.push_back(std::move(notice));
+    ESP_LOGI(TAG, "Nobody in the room, notice is waiting");
+}
+
+// Called every second from the main loop: one notice at a time
+void Application::DeliverWaitingNotice() {
+    if (waiting_notices_.empty() || GetDeviceState() != kDeviceStateIdle ||
+        notify_player_.IsBusy() || !audio_service_.IsPlaybackIdle() ||
+        !Madre::GetInstance().HayAQuienAvisar()) {
+        return;
+    }
+    auto notice = std::move(waiting_notices_.front());
+    waiting_notices_.pop_front();
+    notice();
+}
+#endif
 
 void Application::StartNotification(std::string audio_url, std::vector<NotifySubtitle> subtitles) {
     if (GetDeviceState() != kDeviceStateIdle || notify_player_.IsBusy()) {

@@ -171,6 +171,12 @@ private:
     void ConfigureWakeWordForListening();
     void StartNotification(std::string audio_url, std::vector<NotifySubtitle> subtitles);
     void StopNotification();
+#if CONFIG_MADRE_ENABLE
+    // Avisos del servidor que llegaron sin nadie en la pieza. Sólo se usa desde el bucle principal.
+    std::deque<std::function<void()>> waiting_notices_;
+    void NotifyWhenPresent(std::function<void()> notice);
+    void DeliverWaitingNotice();
+#endif
     void HandleNotificationFinished(uint32_t playback_id, bool success);
 
     // Activation task (runs in background)

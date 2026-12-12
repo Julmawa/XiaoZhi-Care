@@ -96,6 +96,12 @@ public:
     // Nombre del administrador en la lista de familiares (vacío si no figura)
     std::string AdminName() { return ContactName(default_chat_id_); }
 
+    // Presencia (equipo de mamá, radar): devuelve false si no hay nadie en la pieza.
+    // Mientras tanto los mensajes de texto y de voz que llegan esperan, sin campana,
+    // y se avisan apenas vuelve alguien. Sin esto (otros equipos) se avisa siempre.
+    // Llamar al arrancar, antes de que se reciban mensajes.
+    void SetPresenceCheck(std::function<bool()> f) { presence_check_ = std::move(f); }
+
 private:
     std::atomic<bool> boot_notify_{true};
     TelegramBot() = default;
@@ -172,6 +178,17 @@ private:
     std::mutex data_mutex_;   // protege recent_ y announce_pending_
     std::deque<TelegramMessage> recent_;
     bool announce_pending_ = false;  // hay mensajes nuevos para que el asistente lea
+    // Presencia: mientras no haya nadie, el aviso (campana + texto en pantalla) y las notas
+    // de voz quedan guardados acá. Protegidos por data_mutex_.
+    std::function<bool()> presence_check_;
+    bool SomeonePresent() const { return !presence_check_ || presence_check_(); }
+    std::string pending_alert_;      // último "Fulano: texto" sin avisar
+    struct PendingVoice {
+        std::string chat_id, from, file_id;
+        int duration_s = 0;
+    };
+    std::deque<PendingVoice> pending_voices_;
+    void PlayVoice(const PendingVoice& v);
     std::deque<std::pair<std::string, std::string>> outbox_;  // (chat_id, texto) pendientes
     std::vector<TelegramContact> contacts_;
     std::map<std::string, std::string> pending_requests_;  // chat_id -> nombre
